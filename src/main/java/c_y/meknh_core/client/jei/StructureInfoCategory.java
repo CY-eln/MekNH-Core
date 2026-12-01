@@ -23,6 +23,8 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 /** Structure information, separate from machine processing recipes. */
+// JEI 的 IRecipeCategory 里 handleInput/getBackground 被标了 removal，但当前版本仍然必须实现它们。
+@SuppressWarnings("removal")
 public final class StructureInfoCategory implements IRecipeCategory<StructurePreview> {
     public static final RecipeType<StructurePreview> TYPE = RecipeType.create(MekNHCore.MODID, "structures", StructurePreview.class);
     private final RecipeType<StructurePreview> type;
@@ -94,7 +96,7 @@ public final class StructureInfoCategory implements IRecipeCategory<StructurePre
                 : null;
         StructurePreviewRenderer.render(g, preview, thumbnail.view, 0, 31, 176, 96, pointedCell);
         if (thumbnail.selected != null) {
-            String selectedName = font.plainSubstrByWidth(thumbnail.selected.getBlock().getName().getString(), 164);
+            String selectedName = font.plainSubstrByWidth(nameOf(thumbnail.selected).getString(), 164);
             g.fill(2, 114, 174, 126, 0xDD171717);
             g.drawString(font, selectedName, 88 - font.width(selectedName) / 2, 116, 0xFFFFFF, false);
         }
@@ -111,10 +113,15 @@ public final class StructureInfoCategory implements IRecipeCategory<StructurePre
             try {
                 g.pose().last().pose().identity();
                 g.pose().last().normal().identity();
-                g.renderTooltip(font, pointed.getBlock().getName(), (int) screenMouse.x, (int) screenMouse.y);
+                g.renderTooltip(font, nameOf(pointed), (int) screenMouse.x, (int) screenMouse.y);
             } finally { g.pose().popPose(); }
         }
     }
+    /** 与预览里其它位置一致：方块名一律取物品名。 */
+    private static Component nameOf(BlockState state) {
+        return new ItemStack(state.getBlock().asItem()).getHoverName();
+    }
+
     private static boolean inPreview(double x, double y) { return x >= 0 && x < 176 && y >= 31 && y < 127; }
     private static boolean hovered(double x, double y) { return x >= 8 && x < 168 && y >= 130 && y < 150; }
     @Override public boolean handleInput(StructurePreview preview, double mx, double my, InputConstants.Key key) {

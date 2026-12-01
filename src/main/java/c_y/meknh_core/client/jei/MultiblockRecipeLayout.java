@@ -1,6 +1,6 @@
 package c_y.meknh_core.client.jei;
 
-import c_y.meknh_core.common.recipe.MachineRecipe;
+import c_y.meknh_core.api.recipe.MachineRecipe;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
 import net.minecraft.client.gui.GuiGraphics;

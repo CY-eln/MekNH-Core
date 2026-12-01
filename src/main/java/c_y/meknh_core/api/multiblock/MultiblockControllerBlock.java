@@ -4,6 +4,8 @@ import c_y.meknh_core.common.data.voltage.MachineLevel;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -53,6 +55,17 @@ public class MultiblockControllerBlock extends Block implements EntityBlock {
 
     public MachineLevel level() {
         return this.level;
+    }
+
+    /**
+     * 方块名与物品名用同一条翻译键：{@link MultiblockDefinition#translationKey()}。
+     *
+     * <p>不覆盖这个方法时，方块名会走 {@code block.<命名空间>.<ID>}，而那条键没人写，
+     * 于是 JEI 结构预览、Jade 标题、日志里都会显示裸键。</p>
+     */
+    @Override
+    public MutableComponent getName() {
+        return Component.translatable(this.definition.translationKey());
     }
 
     @Override
@@ -144,10 +157,7 @@ public class MultiblockControllerBlock extends Block implements EntityBlock {
                 && gui.openControllerGui(serverPlayer)) {
             return InteractionResult.CONSUME;
         }
-        if (level.getBlockEntity(pos) instanceof MultiblockControllerBlockEntity controller) {
-            controller.sendStatus(player);
-            return InteractionResult.CONSUME;
-        }
+        // 没有 GUI 的控制器：右键不产生任何反馈（不刷聊天栏），等以后加了 GUI 再在这里打开。
         return InteractionResult.PASS;
     }
 

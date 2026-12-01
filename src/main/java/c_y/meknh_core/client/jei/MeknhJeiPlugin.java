@@ -2,10 +2,11 @@ package c_y.meknh_core.client.jei;
 
 import c_y.meknh_core.MekNHCore;
 import c_y.meknh_core.api.machine.MachineRegistration;
+import c_y.meknh_core.api.recipe.MachineRecipe;
+import c_y.meknh_core.api.recipe.MachineRecipes;
 import c_y.meknh_core.common.generator.boiler.BoilerScreen;
 import c_y.meknh_core.common.gui.screen.MachineScreen;
-import c_y.meknh_core.common.recipe.MachineRecipe;
-import c_y.meknh_core.common.recipe.MachineRecipes;
+import c_y.meknh_core.common.recipe.MachineRecipeLookup;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
+import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.gui.builder.IClickableIngredientFactory;
 import mezz.jei.api.gui.handlers.IGuiContainerHandler;
 import mezz.jei.api.recipe.RecipeType;
@@ -27,6 +29,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.RecipeManager;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -44,6 +47,13 @@ public final class MeknhJeiPlugin implements IModPlugin {
     private static IJeiRuntime jeiRuntime;
     private static final Map<ResourceLocation, RecipeType<MachineRecipe>> MACHINE_TYPES = new HashMap<>();
     private static final Map<ResourceLocation, RecipeType<MachineRecipe>> MULTIBLOCK_TYPES = new HashMap<>();
+    /**
+     * 只读原版配方的机器/多方块 → 它合并进的原版 JEI 分类。
+     *
+     * <p>例如熔炉（低压/高压蒸汽、电力）与多方块蒸汽熔炼炉都只读 {@code minecraft:smelting}，
+     * 再给它们各开一页只会和原版熔炉页重复，所以这里登记为「合并」，只作为原版分类的催化剂。</p>
+     */
+    private static final Map<ResourceLocation, RecipeType<?>> MERGED_TYPES = new HashMap<>();
 
     /**
      * GUI 进度条点击入口：打开单方块机器对应的 JEI 配方页。
@@ -51,14 +61,14 @@ public final class MeknhJeiPlugin implements IModPlugin {
      * @return JEI 不可用/没有分类时返回 {@code false}
      */
     public static boolean openMachineRecipes(ResourceLocation machineId) {
-        return openCategory(MACHINE_TYPES.get(machineId));
+        return openCategory(MACHINE_TYPES.get(machineId)) || openCategory(MERGED_TYPES.get(machineId));
     }
 
     /**
      * GUI 进度条点击入口：打开多方块对应的 JEI 配方页。
      */
     public static boolean openMultiblockRecipes(ResourceLocation multiblockId) {
-        return openCategory(MULTIBLOCK_TYPES.get(multiblockId));
+        return openCategory(MULTIBLOCK_TYPES.get(multiblockId)) || openCategory(MERGED_TYPES.get(multiblockId));
     }
 
     /** Open recipes producing the displayed material, without binding an inventory slot. */
@@ -71,7 +81,7 @@ public final class MeknhJeiPlugin implements IModPlugin {
         return true;
     }
 
-    private static boolean openCategory(@Nullable RecipeType<MachineRecipe> recipeType) {
+    private static boolean openCategory(@Nullable RecipeType<?> recipeType) {
         if (jeiRuntime == null || recipeType == null) {
             return false;
         }
@@ -82,6 +92,11 @@ public final class MeknhJeiPlugin implements IModPlugin {
     @Override
     public void onRuntimeAvailable(IJeiRuntime runtime) {
         jeiRuntime = runtime;
+        // “mek 槽位”占位流体只存在于管道缓冲里，不应作为流体原料出现在 JEI
+        runtime.getIngredientManager().removeIngredientsAtRuntime(
+                mezz.jei.api.neoforge.NeoForgeTypes.FLUID_STACK,
+                java.util.List.of(new net.neoforged.neoforge.fluids.FluidStack(
+                        c_y.meknh_core.common.pipe.MekPipeSlotFluid.SOURCE.get(), 1)));
     }
 
     @Override
@@ -128,21 +143,51 @@ public final class MeknhJeiPlugin implements IModPlugin {
         this.multiblockCategories.clear();
         MACHINE_TYPES.clear();
         MULTIBLOCK_TYPES.clear();
+        MERGED_TYPES.clear();
         MultiblockRecipeLayouts.register(MekNHCore.rl("primitive_blast_furnace"),
                 new PrimitiveBlastFurnaceRecipeLayout());
+        // 只读原版配方的机器不再单独开页，直接并进原版分类。
+        RecipeManager manager = Minecraft.getInstance().level == null ? null
+                : Minecraft.getInstance().level.getRecipeManager();
         for (var definition : MachineRegistration.definitions()) {
+            if (manager != null && isVanillaOnly(manager, definition.id())) {
+                MERGED_TYPES.put(definition.id(), RecipeTypes.SMELTING);
+                continue;
+            }
             MachineRecipeCategory category = new MachineRecipeCategory(definition, registration.getJeiHelpers().getGuiHelper());
             this.machineCategories.add(category);
             MACHINE_TYPES.put(definition.id(), category.getRecipeType());
             registration.addRecipeCategories(category);
         }
         for (var definition : c_y.meknh_core.api.multiblock.MultiblockRegistration.definitions()) {
+            if (manager != null && isVanillaOnly(manager, definition.id())) {
+                MERGED_TYPES.put(definition.id(), RecipeTypes.SMELTING);
+                continue;
+            }
             MultiblockRecipeCategory category = new MultiblockRecipeCategory(definition,
                     registration.getJeiHelpers().getGuiHelper());
             this.multiblockCategories.add(category);
             MULTIBLOCK_TYPES.put(definition.id(), category.getRecipeType());
             registration.addRecipeCategories(category);
         }
+    }
+
+    /**
+     * 这台机器/多方块的所有配方是否都来自原版（目前只有 {@code minecraft:smelting} 会被转换）。
+     *
+     * <p>是则不给它单开 JEI 页面：否则页面内容与原版熔炉页完全重复。</p>
+     */
+    private static boolean isVanillaOnly(RecipeManager manager, ResourceLocation id) {
+        List<RecipeHolder<MachineRecipe>> recipes = MachineRecipeLookup.allFor(manager, id);
+        if (recipes.isEmpty()) {
+            return false;
+        }
+        for (RecipeHolder<MachineRecipe> holder : recipes) {
+            if (holder.value().vanilla() == null) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -152,19 +197,17 @@ public final class MeknhJeiPlugin implements IModPlugin {
         if (minecraft.level == null) {
             return;
         }
-        List<RecipeHolder<MachineRecipe>> all = minecraft.level.getRecipeManager()
-                .getAllRecipesFor(MachineRecipes.TYPE.get());
+        RecipeManager manager = minecraft.level.getRecipeManager();
+        // 走查找器的索引而不是 getAllRecipesFor：这样 "auto": true 展开出来的配方也能显示。
         for (MachineRecipeCategory category : this.machineCategories) {
-            List<MachineRecipe> recipes = all.stream()
+            List<MachineRecipe> recipes = MachineRecipeLookup.allFor(manager, category.definition().id()).stream()
                     .map(RecipeHolder::value)
-                    .filter(recipe -> recipe.belongsTo(category.definition().id()))
                     .toList();
             registration.addRecipes(category.getRecipeType(), recipes);
         }
         for (MultiblockRecipeCategory category : this.multiblockCategories) {
-            List<MachineRecipe> recipes = all.stream()
+            List<MachineRecipe> recipes = MachineRecipeLookup.allFor(manager, category.definition().id()).stream()
                     .map(RecipeHolder::value)
-                    .filter(recipe -> recipe.belongsTo(category.definition().id()))
                     .toList();
             registration.addRecipes(category.getRecipeType(), recipes);
         }
@@ -185,6 +228,23 @@ public final class MeknhJeiPlugin implements IModPlugin {
                 if (variant.definition().id().equals(category.definition().id())) {
                     registration.addRecipeCatalysts(category.getRecipeType(), variant.item().get());
                 }
+            }
+        }
+        for (var entry : MERGED_TYPES.entrySet()) {
+            List<net.minecraft.world.item.ItemStack> catalysts = new ArrayList<>();
+            for (var variant : MachineRegistration.variants()) {
+                if (variant.definition().id().equals(entry.getKey())) {
+                    catalysts.add(new net.minecraft.world.item.ItemStack(variant.item().get()));
+                }
+            }
+            for (var variant : c_y.meknh_core.api.multiblock.MultiblockRegistration.variants()) {
+                if (variant.definition().id().equals(entry.getKey())) {
+                    catalysts.add(new net.minecraft.world.item.ItemStack(variant.item().get()));
+                }
+            }
+            if (!catalysts.isEmpty()) {
+                registration.addRecipeCatalysts(entry.getValue(),
+                        catalysts.toArray(net.minecraft.world.item.ItemStack[]::new));
             }
         }
     }

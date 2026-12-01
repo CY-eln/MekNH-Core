@@ -40,6 +40,7 @@ public final class MekPipeRegistration {
         initialized = true;
         BLOCK_REGISTER.register(bus);
         ITEM_REGISTER.register(bus);
+        MekPipeSlotFluid.initialize(bus);
         bus.addListener(MekPipeRegistration::addCreativeTab);
         bus.addListener(MekPipeRegistration::commonSetup);
         bus.addListener(MekPipeRegistration::registerCapabilities);
@@ -67,10 +68,11 @@ public final class MekPipeRegistration {
     }
 
     private static void registerCapabilities(net.neoforged.neoforge.capabilities.RegisterCapabilitiesEvent event) {
+        // 化学品能力只对“mek 槽位”管道生效：读写的是管道缓冲里的占位流体
         event.registerBlockEntity(mekanism.common.capabilities.Capabilities.CHEMICAL.block(),
                 mekanism.common.registries.MekanismTileEntityTypes.BASIC_MECHANICAL_PIPE.get(),
-                (blockEntity, side) -> blockEntity instanceof MekPipeChemicalAccess access
-                        ? access.meknh_core$chemicalHandler(side) : null);
+                (blockEntity, side) -> blockEntity instanceof mekanism.common.tile.transmitter.TileEntityMechanicalPipe pipe
+                        ? MekPipeChemicalHandler.of(pipe, side) : null);
     }
 
     private static void commonSetup(FMLCommonSetupEvent event) {

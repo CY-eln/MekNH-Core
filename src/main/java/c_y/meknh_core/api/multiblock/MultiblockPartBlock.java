@@ -49,6 +49,10 @@ public class MultiblockPartBlock extends Block implements EntityBlock {
     public static final DirectionProperty FACING = BlockStateProperties.FACING;
     /** 结构成型后使用控制器外壳贴图。 */
     public static final BooleanProperty FORMED = BooleanProperty.create("formed");
+    /**
+     * 所属多方块是否正在运行：蒸汽输入仓会切到自发光覆盖层（和燃烧室点火同一个机制）。
+     */
+    public static final BooleanProperty ACTIVE = BooleanProperty.create("active");
     /** 成型外壳贴图索引：0=自身，1=低压蒸汽，2=高压蒸汽，3..7=LV..IV。 */
     public static final IntegerProperty CASING = IntegerProperty.create("casing", 0, 7);
 
@@ -68,6 +72,7 @@ public class MultiblockPartBlock extends Block implements EntityBlock {
         this.registerDefaultState(this.stateDefinition.any()
                 .setValue(FACING, Direction.NORTH)
                 .setValue(FORMED, false)
+                .setValue(ACTIVE, false)
                 .setValue(CASING, 0));
     }
 
@@ -87,14 +92,12 @@ public class MultiblockPartBlock extends Block implements EntityBlock {
     }
 
     /**
-     * 成型外壳贴图索引：1=低压蒸汽、2=高压蒸汽、3..7=LV..IV。
-     * 预览需要和成型后的仓室外壳一致，所以放在方块类上供渲染侧复用。
+     * 成型外壳索引：{@code 0} = 不替换，{@code 1..N} = {@link MultiblockCasings} 表里的顺序。
+     *
+     * <p>仓室成型后用的是它替换掉的那个方块的模型，所以索引由那个方块决定，与等级无关。</p>
      */
-    public static int casingIndex(MachineLevel level) {
-        if (level.isSteam()) {
-            return level.steam() == c_y.meknh_core.common.machine.steam.SteamVariant.HIGH ? 2 : 1;
-        }
-        return 2 + level.voltage().level();
+    public static int casingIndex(net.minecraft.resources.ResourceLocation blockId) {
+        return MultiblockCasings.index(blockId);
     }
 
     /**
@@ -125,7 +128,7 @@ public class MultiblockPartBlock extends Block implements EntityBlock {
 
     @Override
     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-        builder.add(FACING, FORMED, CASING);
+        builder.add(FACING, FORMED, ACTIVE, CASING);
     }
 
     @Override

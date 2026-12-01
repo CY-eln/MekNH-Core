@@ -40,3 +40,9 @@ mods/
 **/src/generated/**/.cache/
 repo/
 !**/src/**/repo/
+
+### Local workflow / logs / docs ###
+.dsh/
+logs/
+*.md
+!README.md

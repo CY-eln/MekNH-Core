@@ -135,22 +135,20 @@ public final class MachineModelResources {
             }
             String path = part.id().getPath();
             String model = "meknh_core:block/multiblock/part/" + path;
-            String overlayModel = model + "_overlay";
-            put(resources, "blockstates/" + path + ".json", facingPartBlockstate(path, model, overlayModel));
-            put(resources, "models/block/multiblock/part/" + path + ".json",
-                    partBaseModel(partCasingTexture(part.level(), part.type()),
-                            part.type() == c_y.meknh_core.api.multiblock.MultiblockPartType.COKE_OVEN_HATCH));
-            put(resources, "models/block/multiblock/part/" + path + "_overlay.json",
-                    partOverlayModel(partVisual(part.type(), part.amp())));
-            // 结构成型后的外壳贴图：按控制器等级生成 7 套外壳模型。
-            for (int casing = 1; casing <= 7; casing++) {
-                put(resources, "models/block/multiblock/part/" + path + "_formed_" + casing + ".json",
-                        partBaseModel(casingTexture(casing),
-                                part.type() == c_y.meknh_core.api.multiblock.MultiblockPartType.COKE_OVEN_HATCH));
+            PartVisual visual = partVisual(part.type(), part.amp());
+            boolean ownSingle = part.type() == c_y.meknh_core.api.multiblock.MultiblockPartType.COKE_OVEN_HATCH;
+            // 未成型（或外壳不认识）：自己的外壳 + 覆盖层，烘成一个模型。
+            put(resources, "models/block/multiblock/part/" + path + "_plain.json",
+                    partCombinedModel(partCasingTexture(part.level(), part.type()), ownSingle, false, visual));
+            // 成型：每种可替换外壳一个模型。CTM 模型必须是「根模型」，不能塞进 multipart 子项，
+            // 所以外壳与覆盖层合并进同一个模型文件，blockstate 用 variants 选模型。
+            for (int casing = 1; casing <= c_y.meknh_core.api.multiblock.MultiblockCasings.all().size(); casing++) {
+                put(resources, "models/block/multiblock/part/" + path + "_casing_" + casing + ".json",
+                        partCombinedModel(c_y.meknh_core.api.multiblock.MultiblockCasings.all().get(casing - 1), visual));
             }
+            put(resources, "blockstates/" + path + ".json", partBlockstate(path));
             put(resources, "models/block/multiblock/part/" + path + "_item.json",
-                    partModel(partCasingTexture(part.level(), part.type()), partVisual(part.type(), part.amp()),
-                            part.type() == c_y.meknh_core.api.multiblock.MultiblockPartType.COKE_OVEN_HATCH));
+                    partModel(partCasingTexture(part.level(), part.type()), visual, ownSingle));
             put(resources, "models/item/" + path + ".json", parentItemModel(model + "_item"));
         }
 
@@ -235,55 +233,108 @@ public final class MachineModelResources {
     }
 
     /**
-     * 仓室 blockstate：未成型用自身外壳，成型后按控制器等级切换外壳贴图。
+     * 仓室 blockstate：每个状态直接选中一个「外壳 + 覆盖层」的完整模型。
+     *
+     * <p>不能用 multipart：CTM 模型只有作为根模型时才会拿到渲染上下文，塞进 multipart 里会画不出来。</p>
      *
      * <p>旋转取值与 Mek 的 {@code basic_energy_cube.json} 一致：
      * 北 0、东 y=90、南 y=180、西 y=270、上 x=-90、下 x=90。</p>
      */
-    private static JsonObject facingPartBlockstate(String path, String model, String overlayModel) {
+    private static JsonObject partBlockstate(String path) {
         JsonObject blockstate = new JsonObject();
-        JsonArray multipart = new JsonArray();
-
-        // 外壳始终固定，不随朝向旋转；只旋转覆盖层模型。
-        addPartBase(multipart, model, "false", 0);
-        addPartBase(multipart, model, "true", 0);
-        for (int casing = 1; casing <= 7; casing++) {
-            addPartBase(multipart, "meknh_core:block/multiblock/part/" + path + "_formed_" + casing,
-                    "true", casing);
-        }
-
+        JsonObject variants = new JsonObject();
+        String base = "meknh_core:block/multiblock/part/" + path;
         String[] facings = {"north", "east", "south", "west", "up", "down"};
         int[][] rotations = {{0, 0}, {0, 90}, {0, 180}, {0, 270}, {-90, 0}, {90, 0}};
+        int casingCount = c_y.meknh_core.api.multiblock.MultiblockCasings.all().size();
         for (int index = 0; index < facings.length; index++) {
-            JsonObject part = new JsonObject();
-            JsonObject when = new JsonObject();
-            when.addProperty("facing", facings[index]);
-            part.add("when", when);
-            JsonObject apply = new JsonObject();
-            apply.addProperty("model", overlayModel);
-            if (rotations[index][0] != 0) {
-                apply.addProperty("x", rotations[index][0]);
+            for (int formed = 0; formed < 2; formed++) {
+                for (int casing = 0; casing <= 7; casing++) {
+                    boolean replace = formed == 1 && casing >= 1 && casing <= casingCount;
+                    for (int active = 0; active < 2; active++) {
+                        JsonObject apply = new JsonObject();
+                        // active 只是给「运行时发光」用的方块状态，不换模型。
+                        apply.addProperty("model", replace ? base + "_casing_" + casing : base + "_plain");
+                        if (rotations[index][0] != 0) {
+                            apply.addProperty("x", rotations[index][0]);
+                        }
+                        if (rotations[index][1] != 0) {
+                            apply.addProperty("y", rotations[index][1]);
+                        }
+                        variants.add("facing=" + facings[index] + ",formed=" + (formed == 1)
+                                + ",casing=" + casing + ",active=" + (active == 1), apply);
+                    }
+                }
             }
-            if (rotations[index][1] != 0) {
-                apply.addProperty("y", rotations[index][1]);
-            }
-            part.add("apply", apply);
-            multipart.add(part);
         }
-        blockstate.add("multipart", multipart);
+        blockstate.add("variants", variants);
         return blockstate;
     }
 
-    private static void addPartBase(JsonArray multipart, String model, String formed, int casing) {
-        JsonObject part = new JsonObject();
-        JsonObject when = new JsonObject();
-        when.addProperty("formed", formed);
-        when.addProperty("casing", Integer.toString(casing));
-        part.add("when", when);
-        JsonObject apply = new JsonObject();
-        apply.addProperty("model", model);
-        part.add("apply", apply);
-        multipart.add(part);
+    /**
+     * 仓室外观模型：外壳 cube + 正面覆盖层，烘在同一个模型里（CTM 需要根模型）。
+     */
+    private static JsonObject partCombinedModel(c_y.meknh_core.api.multiblock.MultiblockCasings.Casing casing,
+                                                PartVisual visual) {
+        JsonObject textures = new JsonObject();
+        boolean single = casing.singleTexture();
+        textures.addProperty("particle", casing.side().toString());
+        if (single) {
+            textures.addProperty("all", casing.side().toString());
+        } else {
+            textures.addProperty("side", casing.side().toString());
+            textures.addProperty("top", casing.top().toString());
+            textures.addProperty("bottom", casing.bottom().toString());
+        }
+        return combinedPartModel(textures, single, casing.ctm(), visual);
+    }
+
+    private static JsonObject partCombinedModel(String casing, boolean singleTexture, boolean ctm, PartVisual visual) {
+        JsonObject textures = new JsonObject();
+        if (singleTexture) {
+            textures.addProperty("particle", casing);
+            textures.addProperty("all", casing);
+        } else {
+            textures.addProperty("particle", casing + "/side");
+            textures.addProperty("side", casing + "/side");
+            textures.addProperty("top", casing + "/top");
+            textures.addProperty("bottom", casing + "/bottom");
+        }
+        return combinedPartModel(textures, singleTexture, ctm, visual);
+    }
+
+    private static JsonObject combinedPartModel(JsonObject textures, boolean singleTexture, boolean ctm,
+                                                PartVisual visual) {
+        JsonObject model = new JsonObject();
+        if (ctm) {
+            model.addProperty("loader", "ctm:ctm");
+            model.addProperty("ctm_version", 1);
+        }
+        model.addProperty("parent", "minecraft:block/block");
+        model.addProperty("render_type", "minecraft:cutout");
+        if (visual.tint() != null) {
+            textures.addProperty("overlay_tint", visual.tint());
+        } else if (visual.pipe()) {
+            textures.addProperty("overlay_pipe", "meknh_core:block/overlay/machine/overlay_pipe");
+        }
+        textures.addProperty("overlay_front", visual.overlay());
+        if (visual.emissive() != null) {
+            textures.addProperty("overlay_emissive", visual.emissive());
+        }
+        model.add("textures", textures);
+        JsonArray elements = new JsonArray();
+        elements.add(singleTexture ? cubeAll() : cube());
+        if (visual.tint() != null) {
+            elements.add(overlayPlane("#overlay_tint", -0.01D, false, 2));
+        } else if (visual.pipe()) {
+            elements.add(overlayPlane("#overlay_pipe", -0.01D, false, -1));
+        }
+        elements.add(overlayPlane("#overlay_front", -0.02D, false, -1));
+        if (visual.emissive() != null) {
+            elements.add(overlayPlane("#overlay_emissive", -0.03D, true, -1));
+        }
+        model.add("elements", elements);
+        return model;
     }
 
     /**
@@ -302,27 +353,6 @@ public final class MachineModelResources {
      * overlay_emissive  -0.03（自发光，16×96 动态环）
      * </pre>
      */
-    private static JsonObject partBaseModel(String casing, boolean singleTexture) {
-        JsonObject model = new JsonObject();
-        model.addProperty("parent", "minecraft:block/block");
-        model.addProperty("render_type", "minecraft:cutout");
-        JsonObject textures = new JsonObject();
-        if (singleTexture) {
-            textures.addProperty("particle", casing);
-            textures.addProperty("all", casing);
-        } else {
-            textures.addProperty("particle", casing + "/side");
-            textures.addProperty("side", casing + "/side");
-            textures.addProperty("top", casing + "/top");
-            textures.addProperty("bottom", casing + "/bottom");
-        }
-        model.add("textures", textures);
-        JsonArray elements = new JsonArray();
-        elements.add(singleTexture ? cubeAll() : cube());
-        model.add("elements", elements);
-        return model;
-    }
-
     private static JsonObject partOverlayModel(PartVisual visual) {
         JsonObject model = new JsonObject();
         model.addProperty("parent", "minecraft:block/block");
@@ -488,17 +518,6 @@ public final class MachineModelResources {
             case ENERGY_INPUT -> new PartVisual(base + energy + "in", base + energy + "in_emissive", base + energy + "tinted", false);
             case ENERGY_OUTPUT -> new PartVisual(base + energy + "out", base + energy + "out_emissive", base + energy + "tinted", false);
         };
-    }
-
-    private static String casingTexture(int casing) {
-        if (casing == 1) {
-            return "meknh_core:block/casings/steam/bricked_bronze";
-        }
-        if (casing == 2) {
-            return "meknh_core:block/casings/steam/bricked_steel";
-        }
-        int tier = Math.max(1, Math.min(5, casing - 2));
-        return "meknh_core:block/casings/voltage/" + VoltageTier.ELECTRIC.get(tier - 1).getSerializedName();
     }
 
     private static String casingTexture(MachineLevel level) {
@@ -735,13 +754,15 @@ public final class MachineModelResources {
             variants.add("", only);
             blockstate.add("variants", variants);
             put(resources, "blockstates/" + name + ".json", blockstate);
-            // 模型：复用 Mek 的大型机械管道父模型，贴图先指向不存在的路径（紫黑）
+            // 模型：复用 Mek 的大型机械管道父模型。
+            // 贴图分两张：<name>.png 是中心方块面，<name>_connection.png 是伸出的那截「连接」竖条，
+            // 对应 Mek 模型里的 center_* / side(_opaque)；两张缺一张就会整块紫黑。
             JsonObject modelJson = new JsonObject();
             modelJson.addProperty("parent", "mekanism:block/transmitter/large/large");
             JsonObject textures = new JsonObject();
-            textures.addProperty("side", definition.texture().toString());
+            textures.addProperty("side", definition.connectionTexture().toString());
+            textures.addProperty("side_opaque", definition.connectionTexture().toString());
             textures.addProperty("center_down", definition.texture().toString());
-            textures.addProperty("side_opaque", definition.texture().toString());
             textures.addProperty("center_opaque", definition.texture().toString());
             modelJson.add("textures", textures);
             put(resources, "models/block/pipe/mek/" + name + ".json", modelJson);

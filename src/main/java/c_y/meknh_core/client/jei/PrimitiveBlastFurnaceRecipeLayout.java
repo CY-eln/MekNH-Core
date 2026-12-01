@@ -1,11 +1,11 @@
 package c_y.meknh_core.client.jei;
 
+import c_y.meknh_core.api.recipe.MachineIngredient;
+import c_y.meknh_core.api.recipe.MachineProduct;
+import c_y.meknh_core.api.recipe.MachineRecipe;
 import c_y.meknh_core.common.blast.PrimitiveBlastFurnaceLayout;
 import c_y.meknh_core.common.gui.layout.MachineGuiTextures;
 import c_y.meknh_core.common.gui.render.GuiDraw;
-import c_y.meknh_core.common.recipe.MachineIngredient;
-import c_y.meknh_core.common.recipe.MachineOutput;
-import c_y.meknh_core.common.recipe.MachineRecipe;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
 import net.minecraft.client.Minecraft;
@@ -38,8 +38,8 @@ final class PrimitiveBlastFurnaceRecipeLayout implements MultiblockRecipeLayout 
             }
         }
         int output = 0;
-        for (MachineOutput.Product product : recipe.outputs()) {
-            if (product instanceof MachineOutput.ItemProduct && output < 3) {
+        for (MachineProduct product : recipe.outputs()) {
+            if (product instanceof MachineProduct.ItemProduct && output < 3) {
                 MachineRecipeCategory.addProduct(builder.addOutputSlot(
                         PrimitiveBlastFurnaceLayout.OUTPUT_X + output++ * PrimitiveBlastFurnaceLayout.SLOT_STEP,
                         PrimitiveBlastFurnaceLayout.OUTPUT_Y), product);

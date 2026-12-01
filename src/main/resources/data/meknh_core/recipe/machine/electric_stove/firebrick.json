@@ -1,13 +1,8 @@
 {
-  "type": "meknh_core:machine",
-  "id": "meknh_core:electric_stove",
-  "level": "ULV",
-  "time": "10s",
-  "energy": 0.25,
-  "input": [
-    { "type": "item", "ingredient": "meknh_core:compressed_fireclay", "count": 1 }
-  ],
-  "output": [
-    { "type": "item", "id": "meknh_core:firebrick", "count": 1 }
-  ]
+  "type": "minecraft:smelting",
+  "category": "misc",
+  "ingredient": {"item": "meknh_core:compressed_fireclay"},
+  "result": {"id": "meknh_core:firebrick"},
+  "experience": 0.3,
+  "cookingtime": 200
 }

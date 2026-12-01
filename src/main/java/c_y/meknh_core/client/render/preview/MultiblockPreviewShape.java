@@ -1,5 +1,6 @@
 package c_y.meknh_core.client.render.preview;
 
+import c_y.meknh_core.api.multiblock.MultiblockCasings;
 import c_y.meknh_core.api.multiblock.MultiblockMatcher;
 import c_y.meknh_core.api.multiblock.MultiblockPartBlock;
 import c_y.meknh_core.api.multiblock.MultiblockPartType;
@@ -58,11 +59,10 @@ public final class MultiblockPreviewShape {
      * @param structure    结构
      * @param controllerPos 控制器坐标
      * @param facing       控制器正面朝向（水平四向）
-     * @param tier         控制器等级（决定仓室外壳与等级）
-     * @param formedCasing 是否给仓室套「已成型外壳」（无电压多方块为 false，与游戏内一致）
+     * @param tier         控制器等级（决定仓室的等级）
      */
     public static MultiblockPreviewShape of(MultiblockStructure structure, BlockPos controllerPos,
-                                            Direction facing, MachineLevel tier, boolean formedCasing) {
+                                            Direction facing, MachineLevel tier) {
         int minDy = Integer.MAX_VALUE;
         int maxDy = Integer.MIN_VALUE;
         for (MultiblockStructure.Cell cell : structure.cells()) {
@@ -76,7 +76,7 @@ public final class MultiblockPreviewShape {
                 continue;
             }
             BlockPos relative = MultiblockStructure.offset(BlockPos.ZERO, cell.dx(), cell.dy(), cell.dz(), facing);
-            BlockState state = displayState(cell.matcher(), relative, facing, tier, formedCasing);
+            BlockState state = displayState(cell, relative, facing, tier);
             if (state == null || state.isAir()) {
                 continue;
             }
@@ -88,8 +88,9 @@ public final class MultiblockPreviewShape {
     }
 
     @Nullable
-    private static BlockState displayState(MultiblockMatcher matcher, BlockPos relative, Direction facing,
-                                           MachineLevel tier, boolean formedCasing) {
+    private static BlockState displayState(MultiblockStructure.Cell cell, BlockPos relative, Direction facing,
+                                           MachineLevel tier) {
+        MultiblockMatcher matcher = cell.matcher();
         if (matcher instanceof MultiblockMatcher.Exact exact) {
             Block block = exact.resolve();
             return block == Blocks.AIR ? null : block.defaultBlockState();
@@ -101,15 +102,17 @@ public final class MultiblockPreviewShape {
                     .orElse(null);
         }
         if (matcher instanceof MultiblockMatcher.Part part) {
-            return hatchState(part.type(), tier, facing, relative, formedCasing);
+            // 成型后的外壳 = 这个格子原本的方块（与游戏内一致）。
+            return hatchState(part.type(), tier, MultiblockCasings.baseBlock(cell), facing, relative);
         }
         // Air / Any / Controller：没有东西可画
         return null;
     }
 
     @Nullable
-    private static BlockState hatchState(MultiblockPartType type, MachineLevel tier, Direction facing,
-                                         BlockPos relative, boolean formedCasing) {
+    private static BlockState hatchState(MultiblockPartType type, MachineLevel tier,
+                                         @Nullable net.minecraft.resources.ResourceLocation casingBlock,
+                                         Direction facing, BlockPos relative) {
         MultiblockRegistration.PartBlockInfo info = pickPart(type, tier);
         if (info == null) {
             return null;
@@ -119,9 +122,11 @@ public final class MultiblockPreviewShape {
             return null;
         }
         BlockState state = part.defaultBlockState();
-        if (formedCasing) {
+        // 专属仓室（焦炉仓、水泵仓）不参与外壳替换。
+        int casing = type.hasOwnAppearance() ? 0 : MultiblockCasings.index(casingBlock);
+        if (casing > 0) {
             state = state.setValue(MultiblockPartBlock.FORMED, true)
-                    .setValue(MultiblockPartBlock.CASING, MultiblockPartBlock.casingIndex(tier));
+                    .setValue(MultiblockPartBlock.CASING, casing);
         }
         return state.setValue(MultiblockPartBlock.FACING, outward(type, relative, facing));
     }

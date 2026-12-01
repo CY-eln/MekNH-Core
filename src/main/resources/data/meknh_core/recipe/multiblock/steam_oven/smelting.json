@@ -1,0 +1,6 @@
+{
+  "type": "meknh_core:machine",
+  "id": "meknh_core:steam_oven",
+  "level": "ULV",
+  "vanilla": "minecraft:smelting"
+}

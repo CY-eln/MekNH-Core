@@ -232,7 +232,7 @@ public final class StructurePreviewScreen extends ModularUIScreen {
             BlockState state = states.get(i);
             UIElement target = new UIElement();
             place(target, StructureCandidateGrid.x(i, columns), StructureCandidateGrid.y(i, columns), 16, 16);
-            target.style(s -> s.tooltips(state.getBlock().getName()));
+            target.style(s -> s.tooltips(nameOf(state)));
             ItemSlot icon = new ItemSlot();
             icon.setItem(new ItemStack(state.getBlock().asItem()));
             icon.style(s -> s.backgroundTexture(com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture.EMPTY));
@@ -260,7 +260,7 @@ public final class StructurePreviewScreen extends ModularUIScreen {
                 new ColorRectTexture(StructurePreviewPalette.LIST_ROW),
                 // Negative thickness draws inward, so scissoring cannot clip the border.
                 new ColorBorderTexture(-1, StructurePreviewPalette.LIST_BORDER)))
-                .tooltips(state.getBlock().getName()));
+                .tooltips(nameOf(state)));
         UIElement contents = itemRow(state, prefix, Math.max(1, width - 2));
         place(contents, 1, 1, Math.max(1, width - 2), 16);
         card.addChild(contents);
@@ -288,11 +288,16 @@ public final class StructurePreviewScreen extends ModularUIScreen {
         return label(Component.literal(text), 0, 0, width, 18);
     }
 
+    /** 预览里的方块名统一取物品名：与玩家手上、JEI 里看到的完全一致，新增方块不需要另写方块名。 */
+    private static Component nameOf(BlockState state) {
+        return new ItemStack(state.getBlock().asItem()).getHoverName();
+    }
+
     private static UIElement itemRow(BlockState state, String prefix, int width) {
         UIElement row = new UIElement();
         row.layout(s -> s.width(width).height(16).flexShrink(0));
         row.style(s -> s.background(new ColorRectTexture(StructurePreviewPalette.LIST_ROW))
-                .tooltips(state.getBlock().getName()));
+                .tooltips(nameOf(state)));
         ItemSlot icon = new ItemSlot();
         icon.setItem(new ItemStack(state.getBlock().asItem()));
         icon.style(s -> s.backgroundTexture(com.lowdragmc.lowdraglib2.gui.texture.IGuiTexture.EMPTY));
@@ -301,7 +306,7 @@ public final class StructurePreviewScreen extends ModularUIScreen {
         icon.setAllowHitTest(false);
         place(icon, 0, 0, 16, 16);
         row.addChild(icon);
-        Label name = label(Component.literal(prefix).append(state.getBlock().getName()),
+        Label name = label(Component.literal(prefix).append(nameOf(state)),
                 20, 0, Math.max(1, width - 20), 16);
         name.textStyle(s -> s.textColor(StructurePreviewPalette.CONTROL_TEXT).textShadow(true)
                 .textAlignVertical(com.lowdragmc.lowdraglib2.gui.ui.data.Vertical.CENTER));

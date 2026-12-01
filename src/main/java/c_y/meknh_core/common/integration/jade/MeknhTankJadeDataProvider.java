@@ -4,8 +4,9 @@ import c_y.meknh_core.MekNHCore;
 import c_y.meknh_core.api.machine.MachineBlockEntity;
 import c_y.meknh_core.common.pipe.MekPipeBlock;
 import c_y.meknh_core.common.pipe.FeCableAccess;
-import c_y.meknh_core.common.pipe.MekPipeChemicalAccess;
 import c_y.meknh_core.common.pipe.MekPipeDefinitionHolder;
+import c_y.meknh_core.api.machine.MachineItemHandler;
+import c_y.meknh_core.api.multiblock.MultiblockControllerBlockEntity;
 import c_y.meknh_core.api.multiblock.MultiblockPartBlockEntity;
 import c_y.meknh_core.common.coke.CokeOvenControllerBlockEntity;
 import mekanism.api.chemical.ChemicalStack;
@@ -54,7 +55,8 @@ public final class MeknhTankJadeDataProvider implements IServerDataProvider<Bloc
         // （压缩机等）会只剩空储罐、能量条消失。
         boolean added = addEnergy(helper, blockEntity);
         if (blockEntity instanceof MultiblockPartBlockEntity part) {
-            added |= addPartTanks(helper, part);
+            // 单个仓室：能量 + 物品 + 流体/化学品，和控制器里汇总的格式保持一致。
+            added |= addPartContents(helper, part, false, true);
         } else if (blockEntity instanceof MachineBlockEntity machine) {
             added |= addMachineTanks(helper, machine);
         } else if (blockEntity instanceof CokeOvenControllerBlockEntity oven) {
@@ -85,6 +87,75 @@ public final class MeknhTankJadeDataProvider implements IServerDataProvider<Bloc
             return true;
         }
         return false;
+    }
+
+    /**
+     * 仓室内容物：能量条 + 流体/化学品罐（可选物品文本）。
+     *
+     * <p>控制器汇总仓室内容物时复用这里，保证单个仓室和控制器里显示的单位/格式一致。</p>
+     *
+     * @param includeItems 是否把物品总线的内容按文本列出。直接看仓室时为 {@code false}：
+     *                     Jade 自带带图标的物品展示，再补一份会重复；控制器没有自带展示，才需要补。
+     */
+    public static boolean addPartContents(JadeLookingAtHelper helper, MultiblockPartBlockEntity part,
+                                          boolean includeItems, boolean useControllerStorage) {
+        // 部分多方块（焦炉、土高炉）的存储挂在控制器身上，仓室只是代理：反向去控制器取。
+        if (useControllerStorage && part.items() == null && part.chemicalTank() == null && part.fluidTank() == null) {
+            MultiblockControllerBlockEntity controller = part.linkedController();
+            if (controller != null) {
+                // 物品不用补：仓室的物品能力本身就是控制器的代理，Jade 自带的物品列已经显示了。
+                FluidTank ownTank = controller.ownFluidTank();
+                return ownTank != null && addFluid(helper, ownTank);
+            }
+        }
+        boolean added = false;
+        if (part.energyStorage() != null) {
+            long stored = Math.round(part.energyStorage().getEnergyStored() * 2.5D);
+            long capacity = Math.round(part.energyStorage().getMaxEnergyStored() * 2.5D);
+            helper.addEnergyElement(new EnergyElement(stored, capacity));
+            added = true;
+        }
+        if (includeItems) {
+            added |= addPartItems(helper, part);
+        }
+        // 罐：优先显示「真的有东西」的那个。水泵仓的化学品罐永远是空的，
+        // 水在流体罐里；反过来蒸汽仓只有化学品罐。
+        IChemicalTank chemical = part.chemicalTank();
+        FluidTank fluid = part.fluidTank();
+        if (chemical != null && chemical.getStored() > 0L) {
+            added |= addChemical(helper, chemical);
+        } else if (fluid != null && !fluid.isEmpty()) {
+            added |= addFluid(helper, fluid);
+        } else if (chemical != null) {
+            added |= addChemical(helper, chemical);
+        } else if (fluid != null) {
+            added |= addFluid(helper, fluid);
+        }
+        return added;
+    }
+
+    /**
+     * 物品总线里的物品：Mek 的 Jade 元素只有能量/流体/化学品，物品只能按文本列出。
+     */
+    private static boolean addPartItems(JadeLookingAtHelper helper, MultiblockPartBlockEntity part) {
+        return addItems(helper, part.items());
+    }
+
+    private static boolean addItems(JadeLookingAtHelper helper, MachineItemHandler items) {
+        if (items == null) {
+            return false;
+        }
+        boolean added = false;
+        for (int slot = 0; slot < items.getSlots(); slot++) {
+            net.minecraft.world.item.ItemStack stack = items.getStackInSlot(slot);
+            if (stack.isEmpty()) {
+                continue;
+            }
+            helper.addText(net.minecraft.network.chat.Component.literal(stack.getCount() + " × ")
+                    .append(stack.getHoverName()));
+            added = true;
+        }
+        return added;
     }
 
     private static boolean addPartTanks(JadeLookingAtHelper helper, MultiblockPartBlockEntity part) {
@@ -130,19 +201,20 @@ public final class MeknhTankJadeDataProvider implements IServerDataProvider<Bloc
         return added;
     }
 
-    /** 管道只显示一个“mek 槽位”：有化学品显示化学品，否则显示流体（空也显示一个空槽）。 */
+    /** 管道只显示一个“mek 槽位”：缓冲里是占位流体时显示化学品，否则显示流体（空也显示一个空槽）。 */
     private static boolean addPipeSlot(JadeLookingAtHelper helper,
                                        mekanism.common.tile.transmitter.TileEntityMechanicalPipe pipe) {
         long capacity = pipe.getBlockState().getBlock() instanceof MekPipeDefinitionHolder holder
                 ? holder.meknh_core$definition().capacity() : 0L;
-        var network = c_y.meknh_core.common.pipe.MekPipeChemicalNetworkHandler.of(pipe);
-        if (network.getChemicalTanks() > 0 && network.stored() > 0L) {
-            helper.addChemicalElement(new ChemicalElement(
-                    network.getChemicalInTank(0).copyWithAmount(network.stored()), network.capacity()));
+        c_y.meknh_core.common.pipe.MekPipeChemicalHandler handler =
+                c_y.meknh_core.common.pipe.MekPipeChemicalHandler.direct(pipe);
+        mekanism.api.chemical.ChemicalStack chemical =
+                c_y.meknh_core.common.pipe.MekPipeSlotFluid.decode(handler.content());
+        if (!chemical.isEmpty()) {
+            helper.addChemicalElement(new ChemicalElement(chemical, handler.capacity()));
             return true;
         }
-        FluidStack fluid = pipe.getTransmitter().getBufferWithFallback();
-        helper.addFluidElement(new FluidElement(fluid, (int) capacity));
+        helper.addFluidElement(new FluidElement(handler.content(), (int) Math.min(Integer.MAX_VALUE, capacity)));
         return true;
     }
 

@@ -1,13 +1,13 @@
 package c_y.meknh_core.api.machine;
 
+import c_y.meknh_core.api.recipe.MachineRecipe;
 import c_y.meknh_core.common.data.overclock.Overclock;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.common.machine.energy.MachineEnergyStorage;
 import c_y.meknh_core.common.machine.steam.SteamTank;
-import c_y.meknh_core.common.recipe.MachineRecipe;
+import c_y.meknh_core.common.recipe.MachineOutput;
 import c_y.meknh_core.common.recipe.MachineRecipeInput;
 import c_y.meknh_core.common.recipe.MachineRecipeLookup;
-import c_y.meknh_core.common.recipe.MachineOutput;
 import com.mojang.logging.LogUtils;
 import java.util.List;
 import mekanism.api.Action;
@@ -1021,15 +1021,15 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         }
         MachineRecipe recipe = holder.value();
         // 并行数：等级上限，再受当前输入数量限制，最后降到输出放得下的最大值。
-        int parallel = Math.min(this.machineLevel.parallel(), recipe.maxCrafts(input));
+        int parallel = Math.min(this.machineLevel.parallel(), input.maxCrafts(recipe));
         if (parallel < 1) {
             this.lastStartResult = StartResult.NO_RECIPE;
             return false;
         }
-        while (parallel > 1 && !recipe.canFitOutputs(this, parallel)) {
+        while (parallel > 1 && !this.canAccept(recipe, parallel)) {
             parallel--;
         }
-        if (!recipe.canFitOutputs(this, parallel)) {
+        if (!this.canAccept(recipe, parallel)) {
             this.lastStartResult = StartResult.NO_OUTPUT_SPACE;
             return false;
         }
@@ -1057,7 +1057,7 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         this.steamPerTick = countedSteamPerTick;
         this.progress = 0;
 
-        recipe.consumeInputs(input, parallel);
+        input.consume(recipe, parallel);
         this.noRecipeLogged = false;
         this.lastStartResult = StartResult.STARTED;
         this.setChanged();
@@ -1180,7 +1180,7 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
     private void finishRecipe() {
         MachineRecipe recipe = this.activeRecipe;
         if (recipe != null && this.level != null) {
-            recipe.produce(this, this.level.random, this.activeParallel);
+            this.produce(recipe, this.level.random, this.activeParallel);
         }
         this.activeRecipe = null;
         this.activeRecipeId = null;

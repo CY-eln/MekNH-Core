@@ -2,13 +2,14 @@ package c_y.meknh_core.devtools;
 
 import c_y.meknh_core.api.machine.MachineDefinition;
 import c_y.meknh_core.api.machine.MachineItemHandler;
+import c_y.meknh_core.api.recipe.MachineIngredient;
+import c_y.meknh_core.api.recipe.MachineProduct;
+import c_y.meknh_core.api.recipe.MachineRecipe;
 import c_y.meknh_core.common.data.overclock.Overclock;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.common.data.voltage.VoltageTier;
 import c_y.meknh_core.common.machine.steam.SteamVariant;
-import c_y.meknh_core.common.recipe.MachineIngredient;
 import c_y.meknh_core.common.recipe.MachineOutput;
-import c_y.meknh_core.common.recipe.MachineRecipe;
 import c_y.meknh_core.common.recipe.MachineRecipeInput;
 import c_y.meknh_core.decor.description.MachineNames;
 import com.google.gson.JsonObject;
@@ -188,7 +189,7 @@ public final class MachineProbe {
                         new MachineIngredient.Item(Ingredient.of(net.minecraft.world.item.Items.COPPER_INGOT), 3),
                         new MachineIngredient.Item(Ingredient.of(net.minecraft.world.item.Items.IRON_INGOT), 1)
                 ),
-                List.of(new MachineOutput.ItemProduct(ResourceLocation.parse("minecraft:gold_ingot"), 4, 1.0D)),
+                List.of(new MachineProduct.ItemProduct(ResourceLocation.parse("minecraft:gold_ingot"), 4, 1.0D)),
                 List.of()
         );
 
@@ -199,12 +200,12 @@ public final class MachineProbe {
         inventory.setStackInSlot(1, new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 1));
         MachineRecipeInput input = new MachineRecipeInput(new InputView(inventory), null, null);
 
-        check("synthetic recipe matches", recipe.matches(input, null));
-        check("synthetic recipe output fits", recipe.canFitOutputs(new ProbeOutput(inventory)));
-        recipe.consumeInputs(input);
+        check("synthetic recipe matches", input.satisfies(recipe));
+        check("synthetic recipe output fits", new ProbeOutput(inventory).canAccept(recipe, 1));
+        input.consume(recipe, 1);
         check("synthetic recipe empties inputs",
                 inventory.getStackInSlot(0).isEmpty() && inventory.getStackInSlot(1).isEmpty());
-        recipe.produce(new ProbeOutput(inventory), RandomSource.create(7L));
+        new ProbeOutput(inventory).produce(recipe, RandomSource.create(7L), 1);
         ItemStack outputSlot = inventory.getStackInSlot(2);
         check("synthetic recipe produced 4 gold ingots",
                 outputSlot.is(net.minecraft.world.item.Items.GOLD_INGOT) && outputSlot.getCount() == 4);
@@ -261,10 +262,16 @@ public final class MachineProbe {
             return;
         }
 
+        if (recipe.auto()) {
+            // 标签模板要到运行时才按已加载的标签展开，这里没有标签环境，跳过模拟。
+            System.out.println("         auto template (tag -> tag), expanded at runtime; skipping simulation");
+            return;
+        }
+
         boolean needsFluid = recipe.inputs().stream().anyMatch(i -> i instanceof MachineIngredient.Fluid);
         boolean needsGas = recipe.inputs().stream().anyMatch(i -> i instanceof MachineIngredient.Gas);
-        boolean outputsFluid = recipe.outputs().stream().anyMatch(p -> p instanceof MachineOutput.FluidProduct);
-        boolean outputsGas = recipe.outputs().stream().anyMatch(p -> p instanceof MachineOutput.GasProduct);
+        boolean outputsFluid = recipe.outputs().stream().anyMatch(p -> p instanceof MachineProduct.FluidProduct);
+        boolean outputsGas = recipe.outputs().stream().anyMatch(p -> p instanceof MachineProduct.GasProduct);
         check("recipe " + path.getFileName() + " fluid input supported",
                 !needsFluid || definition.fluidInputCapacity() > 0L);
         check("recipe " + path.getFileName() + " gas input supported",
@@ -305,21 +312,21 @@ public final class MachineProbe {
             inventory.setStackInSlot(slot++, stack);
         }
         MachineRecipeInput input = new MachineRecipeInput(new InputView(inventory), null, null);
-        boolean matches = recipe.matches(input, null);
+        boolean matches = input.satisfies(recipe);
         check("recipe " + path.getFileName() + " matches its own inputs", matches);
         if (!matches) {
             return;
         }
 
         ProbeOutput output = new ProbeOutput(inventory);
-        check("recipe " + path.getFileName() + " output fits", recipe.canFitOutputs(output));
-        recipe.consumeInputs(input);
+        check("recipe " + path.getFileName() + " output fits", output.canAccept(recipe, 1));
+        input.consume(recipe, 1);
         boolean consumed = true;
         for (int index = 0; index < definition.itemInputSlots(); index++) {
             consumed &= inventory.getStackInSlot(index).isEmpty();
         }
         check("recipe " + path.getFileName() + " consumes inputs", consumed);
-        recipe.produce(output, RandomSource.create(1234L));
+        output.produce(recipe, RandomSource.create(1234L), 1);
         check("recipe " + path.getFileName() + " produces something",
                 !recipe.outputs().isEmpty());
 

@@ -11,7 +11,11 @@ import net.minecraft.world.level.block.state.BlockState;
 /** Read-only representative states; candidate validation uses an isolated, non-ticking world. */
 public record StructurePreview(MultiblockVariant variant) {
     public MultiblockStructure structure() { return variant.definition().structure(); }
-    public Component title() { return variant.item().get().getDescription(); }
+    /**
+     * 标题取物品名，而不是 {@code Item#getDescription()}：后者走 {@code getDescriptionId()}，
+     * 对数据驱动注册的方块就是一条没人写的翻译键（显示成 {@code block.meknh_core.xxx}）。
+     */
+    public Component title() { return new net.minecraft.world.item.ItemStack(variant.item().get()).getHoverName(); }
     public String dimensions() { return structure().sizeX() + " × " + structure().sizeY() + " × " + structure().sizeZ(); }
     public List<BlockState> candidates(MultiblockMatcher matcher) {
         if (matcher instanceof MultiblockMatcher.Controller) return List.of(variant.block().get().defaultBlockState());

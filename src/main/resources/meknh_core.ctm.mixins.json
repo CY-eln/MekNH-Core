@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "c_y.meknh_core.mixin.ctm",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "ConnectionCheckMixin"
+  ],
+  "server": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

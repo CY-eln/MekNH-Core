@@ -1,0 +1,14 @@
+{
+  "type": "meknh_core:machine",
+  "id": "meknh_core:macerator",
+  "auto": true,
+  "level": "ULV",
+  "time": "5s",
+  "energy": 0.25,
+  "input": [
+    { "type": "tag", "tag": "c:ingots", "count": 1 }
+  ],
+  "output": [
+    { "type": "tag", "tag": "c:dusts", "count": 1 }
+  ]
+}

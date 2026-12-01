@@ -1,219 +1,161 @@
 package c_y.meknh_core.mixin.mek.pipe;
 
-import c_y.meknh_core.common.pipe.MekPipeChemicalAccess;
-import c_y.meknh_core.common.pipe.MekPipeDefinition;
+import c_y.meknh_core.common.pipe.MekPipeBlock;
+import c_y.meknh_core.common.pipe.MekPipeChemicalHandler;
 import c_y.meknh_core.common.pipe.MekPipeDefinitionHolder;
+import c_y.meknh_core.common.pipe.MekPipeSlotFluid;
 import mekanism.api.Action;
-import mekanism.api.chemical.BasicChemicalTank;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;
-import mekanism.api.chemical.IChemicalTank;
+import mekanism.common.content.network.transmitter.MechanicalPipe;
 import mekanism.common.lib.transmitter.ConnectionType;
 import mekanism.common.tile.transmitter.TileEntityMechanicalPipe;
 import net.minecraft.core.Direction;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.neoforged.neoforge.capabilities.Capabilities;
-import org.jetbrains.annotations.Nullable;
+import net.neoforged.neoforge.fluids.FluidStack;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** 给 Mek 机械管道加上“mek 槽位”的化学品能力与按面传输。 */
+/**
+ * “mek 槽位”的化学品端点搬运。
+ *
+ * <p>管道之间的传输、渲染、连接仍然完全由 Mek 的机械管道负责；这里只做 Mek 自己不会做的事：
+ * 在 PULL/PUSH 的面上和化学品的 {@code IChemicalHandler} 交换内容，并按内容类型变化刷新连接。</p>
+ */
 @Mixin(TileEntityMechanicalPipe.class)
-public abstract class TileEntityMechanicalPipeMixin implements MekPipeChemicalAccess {
+public abstract class TileEntityMechanicalPipeMixin {
 
+    /** 内容类型：0 空 / 1 化学品占位流体 / 2 真流体。 */
     @Unique
-    private BasicChemicalTank meknh_core$chemicalTank;
-
-    @Unique
-    private MekPipeDefinition meknh_core$definition() {
-        TileEntityMechanicalPipe self = (TileEntityMechanicalPipe) (Object) this;
-        Block block = self.getBlockState().getBlock();
-        return block instanceof MekPipeDefinitionHolder holder ? holder.meknh_core$definition() : null;
-    }
-
-    @Unique
-    private BasicChemicalTank meknh_core$tank() {
-        if (this.meknh_core$chemicalTank == null) {
-            MekPipeDefinition definition = meknh_core$definition();
-            if (definition != null) {
-                this.meknh_core$chemicalTank = (BasicChemicalTank) BasicChemicalTank.create(definition.capacity(), null);
-            }
-        }
-        return this.meknh_core$chemicalTank;
-    }
-
-    @Override
-    public IChemicalTank meknh_core$chemicalTank() {
-        return meknh_core$tank();
-    }
-
-    @Override
-    @Nullable
-    public IChemicalHandler meknh_core$chemicalHandler(@Nullable Direction side) {
-        MekPipeDefinition definition = meknh_core$definition();
-        if (definition == null) {
-            return null;
-        }
-        if (side != null) {
-            TileEntityMechanicalPipe self = (TileEntityMechanicalPipe) (Object) this;
-            ConnectionType type = self.getTransmitter().getConnectionTypeRaw(side);
-            if (type == ConnectionType.NONE) {
-                return null;
-            }
-        }
-        // 互斥：整张网络里已经有流体时，化学品槽位关闭，避免化学品罐往流体网络里弹
-        if (c_y.meknh_core.common.pipe.MekPipeContents.ofNetwork(
-                ((TileEntityMechanicalPipe) (Object) this).getTransmitter())
-                == c_y.meknh_core.common.pipe.MekPipeContents.FLUID) {
-            return null;
-        }
-        // 对外暴露整张网络的聚合槽位：容量相加、内容共享
-        return c_y.meknh_core.common.pipe.MekPipeChemicalNetworkHandler.of(
-                (TileEntityMechanicalPipe) (Object) this);
-    }
-
-    @Unique
-    private static final java.util.Map<TileEntityMechanicalPipe, Integer> MEKNH$CONTENT = new java.util.WeakHashMap<>();
-
-    @Unique
-    private static final java.util.Map<net.minecraft.server.level.ServerLevel, long[]> MEKNH$TICK_CACHE = new java.util.WeakHashMap<>();
+    private static final java.util.Map<TileEntityMechanicalPipe, Integer> MEKNH$KIND = new java.util.WeakHashMap<>();
 
     @Inject(method = "onUpdateServer", at = @At("TAIL"))
-    private void meknh_core$tickChemical(CallbackInfo ci) {
-        TileEntityMechanicalPipe self = (TileEntityMechanicalPipe) (Object) this;
-        var level = self.getLevel();
-        if (!(level instanceof net.minecraft.server.level.ServerLevel serverLevel)) {
+    private void meknh_core$tickSlot(CallbackInfo ci) {
+        TileEntityMechanicalPipe self = (TileEntityMechanicalPipe)(Object)this;
+        if (!(self.getBlockState().getBlock() instanceof MekPipeBlock)) {
             return;
         }
-        long[] cache = MEKNH$TICK_CACHE.computeIfAbsent(serverLevel, ignored -> new long[]{Long.MIN_VALUE, 0L});
-        if (cache[0] != serverLevel.getGameTime()) {
-            cache[0] = serverLevel.getGameTime();
-            cache[1] = 0L;
-        }
-        // 用位图标记本 tick 已处理的网络起点，避免每根管道重复跑
-        long bit = 1L << (Math.floorMod(self.getBlockPos().hashCode(), 63));
-        if ((cache[1] & bit) != 0L) {
+        Level level = self.getLevel();
+        if (level == null || level.isClientSide) {
             return;
         }
-        java.util.List<TileEntityMechanicalPipe> pipes = new java.util.ArrayList<>();
-        java.util.Set<net.minecraft.core.BlockPos> visited = new java.util.HashSet<>();
-        java.util.ArrayDeque<net.minecraft.core.BlockPos> queue = new java.util.ArrayDeque<>();
-        queue.add(self.getBlockPos());
-        visited.add(self.getBlockPos());
-        while (!queue.isEmpty()) {
-            var pos = queue.poll();
-            if (!(serverLevel.getBlockEntity(pos) instanceof TileEntityMechanicalPipe pipe)
-                    || !(serverLevel.getBlockState(pos).getBlock() instanceof c_y.meknh_core.common.pipe.MekPipeBlock)) {
+        MechanicalPipe pipe = self.getTransmitter();
+        FluidStack content = pipe.getBufferWithFallback();
+        int kind = content.isEmpty() ? 0 : (MekPipeSlotFluid.isSlot(content) ? 1 : 2);
+        Integer previous = MEKNH$KIND.put(self, kind);
+        if (previous == null || previous != kind) {
+            // 内容类型变了，流体/化学品两种 capability 与 acceptor 连接都要重新校验
+            self.invalidateCapabilityAll(Capabilities.FluidHandler.BLOCK);
+            self.invalidateCapabilityAll(mekanism.common.capabilities.Capabilities.CHEMICAL.block());
+            for (Direction side : Direction.values()) {
+                // 让网络的 acceptor 缓存重新取一次（装化学品时要丢掉流体 acceptor）
+                pipe.markDirtyAcceptor(side);
+            }
+            pipe.refreshConnections();
+        }
+        if (kind != 2) {
+            // 空管道也要能 PULL 化学品，所以空/化学品两种状态都跑端点搬运
+            meknh_core$moveChemical(self, pipe);
+        }
+    }
+
+    @Unique
+    private static void meknh_core$moveChemical(TileEntityMechanicalPipe self, MechanicalPipe pipe) {
+        Level level = self.getLevel();
+        if (level == null) {
+            return;
+        }
+        MekPipeChemicalHandler handler = MekPipeChemicalHandler.direct(self);
+        long transfer = meknh_core$transfer(self);
+        if (transfer <= 0L) {
+            return;
+        }
+        for (Direction side : Direction.values()) {
+            ConnectionType type = pipe.getConnectionTypeRaw(side);
+            if (type == ConnectionType.NONE) {
                 continue;
             }
-            pipes.add(pipe);
-            for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
-                var next = pos.relative(side);
-                if (visited.add(next)) {
-                    queue.add(next);
-                }
-            }
-        }
-        if (pipes.isEmpty()) {
-            return;
-        }
-        cache[1] |= bit;
-        // 内容变化后重新校验连接：流体/化学品不一致的面会被 Mek 断开
-        for (TileEntityMechanicalPipe pipe : pipes) {
-            int content = c_y.meknh_core.common.pipe.MekPipeContents.ofNetwork(pipe.getTransmitter());
-            Integer previous = MEKNH$CONTENT.put(pipe, content);
-            boolean contentChanged = previous == null || previous != content;
-            if (contentChanged) {
-                // 内容类型变化后失效 capability，让另一类能力从根源上关闭
-                pipe.invalidateCapabilityAll(net.neoforged.neoforge.capabilities.Capabilities.FluidHandler.BLOCK);
-                pipe.invalidateCapabilityAll(mekanism.common.capabilities.Capabilities.CHEMICAL.block());
-            }
-            pipe.getTransmitter().refreshConnections();
-            if (contentChanged) {
-                pipe.sendUpdatePacket();
-            }
-        }
-        long transfer = Long.MAX_VALUE;
-        for (TileEntityMechanicalPipe pipe : pipes) {
-            if (pipe.getBlockState().getBlock() instanceof c_y.meknh_core.common.pipe.MekPipeDefinitionHolder holder) {
-                transfer = Math.min(transfer, holder.meknh_core$definition().transfer());
-            }
-        }
-        if (transfer == Long.MAX_VALUE) {
-            return;
-        }
-        java.util.List<mekanism.api.chemical.IChemicalTank> tanks = new java.util.ArrayList<>();
-        for (TileEntityMechanicalPipe pipe : pipes) {
-            if (pipe instanceof MekPipeChemicalAccess access) {
-                var tank = access.meknh_core$chemicalTank();
-                if (tank != null) {
-                    tanks.add(tank);
-                }
-            }
-        }
-        for (TileEntityMechanicalPipe pipe : pipes) {
-            if (!(pipe instanceof MekPipeChemicalAccess access)) {
+            IChemicalHandler neighbour = level.getCapability(
+                    mekanism.common.capabilities.Capabilities.CHEMICAL.block(),
+                    self.getBlockPos().relative(side), side.getOpposite());
+            if (neighbour == null) {
                 continue;
             }
-            for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
-                ConnectionType type = pipe.getTransmitter().getConnectionTypeRaw(side);
-                if (type != ConnectionType.PULL && type != ConnectionType.PUSH) {
-                    continue;
-                }
-                var handler = serverLevel.getCapability(mekanism.common.capabilities.Capabilities.CHEMICAL.block(),
-                        pipe.getBlockPos().relative(side), side.getOpposite());
-                if (handler == null) {
-                    continue;
-                }
-                if (type == ConnectionType.PULL) {
-                    // 遍历目标方块的全部化学罐：液体锅炉把蒸汽放在 tank1（tank0 是燃料共享罐），
-                    // 只读 tank0 会导致液体锅炉的蒸汽永远抽不出来。
-                    for (int tankIndex = 0, tankCount = handler.getChemicalTanks(); tankIndex < tankCount; tankIndex++) {
-                        long amount = Math.min(transfer, handler.getChemicalInTank(tankIndex).getAmount());
-                        if (amount <= 0L) {
-                            continue;
-                        }
-                        ChemicalStack drained = handler.extractChemical(tankIndex, amount, Action.SIMULATE);
-                        if (drained.isEmpty()) {
-                            continue;
-                        }
-                        boolean moved = false;
-                        for (var target : tanks) {
-                            ChemicalStack remainder = target.insert(drained, Action.SIMULATE,
-                                    mekanism.api.AutomationType.INTERNAL);
-                            long accepted = drained.getAmount() - remainder.getAmount();
-                            if (accepted > 0L) {
-                                target.insert(handler.extractChemical(tankIndex, accepted, Action.EXECUTE), Action.EXECUTE,
-                                        mekanism.api.AutomationType.INTERNAL);
-                                moved = true;
-                                break;
-                            }
-                        }
-                        if (moved) {
-                            // 一个连接每 tick 只搬一罐，避免同一根管道把多罐同时抽干
-                            break;
-                        }
-                    }
-                } else {
-                    for (var source : tanks) {
-                        ChemicalStack stored = source.getStack();
-                        if (stored.isEmpty()) {
-                            continue;
-                        }
-                        long amount = Math.min(transfer, stored.getAmount());
-                        ChemicalStack simulated = handler.insertChemical(stored.copyWithAmount(amount), Action.SIMULATE);
-                        long accepted = amount - simulated.getAmount();
-                        if (accepted > 0L) {
-                            ChemicalStack taken = source.extract(accepted, Action.EXECUTE,
-                                    mekanism.api.AutomationType.INTERNAL);
-                            handler.insertChemical(taken, Action.EXECUTE);
-                        }
-                    }
-                }
+            if (type == ConnectionType.PULL) {
+                meknh_core$pull(self, handler, neighbour, transfer);
+            } else if (type.canSendTo()) {
+                // NORMAL 与 PUSH 都要往外送，和 Mek 流体管道的语义一致
+                meknh_core$push(handler, neighbour, transfer);
             }
         }
+    }
+
+    @Unique
+    private static void meknh_core$pull(TileEntityMechanicalPipe self, MekPipeChemicalHandler handler,
+                                        IChemicalHandler neighbour, long transfer) {
+        FluidStack content = handler.content();
+        long stored = content.isEmpty() ? 0L : content.getAmount();
+        long space = handler.capacity() - stored;
+        if (space <= 0L) {
+            return;
+        }
+        for (int tank = 0, count = neighbour.getChemicalTanks(); tank < count; tank++) {
+            ChemicalStack available = neighbour.getChemicalInTank(tank);
+            if (available.isEmpty()) {
+                continue;
+            }
+            long amount = Math.min(Math.min(transfer, space), available.getAmount());
+            if (amount <= 0L) {
+                continue;
+            }
+            ChemicalStack simulated = neighbour.extractChemical(tank, amount, Action.SIMULATE);
+            if (simulated.isEmpty()) {
+                continue;
+            }
+            ChemicalStack remainder = handler.insertChemical(0, simulated, Action.SIMULATE);
+            long canMove = simulated.getAmount() - remainder.getAmount();
+            if (canMove <= 0L) {
+                continue;
+            }
+            ChemicalStack extracted = neighbour.extractChemical(tank, canMove, Action.EXECUTE);
+            if (!extracted.isEmpty()) {
+                handler.insertChemical(0, extracted, Action.EXECUTE);
+            }
+            // 一个连接每 tick 只搬一罐，避免同一根管道把多罐同时抽干
+            return;
+        }
+    }
+
+    @Unique
+    private static void meknh_core$push(MekPipeChemicalHandler handler, IChemicalHandler neighbour, long transfer) {
+        FluidStack content = handler.content();
+        if (!MekPipeSlotFluid.isSlot(content)) {
+            return;
+        }
+        ChemicalStack stored = MekPipeSlotFluid.decode(content);
+        if (stored.isEmpty()) {
+            return;
+        }
+        ChemicalStack offered = stored.copyWithAmount(Math.min(transfer, stored.getAmount()));
+        ChemicalStack remainder = neighbour.insertChemical(offered, Action.SIMULATE);
+        long accepted = offered.getAmount() - remainder.getAmount();
+        if (accepted <= 0L) {
+            return;
+        }
+        ChemicalStack drained = handler.extractChemical(0, accepted, Action.EXECUTE);
+        if (!drained.isEmpty()) {
+            neighbour.insertChemical(drained, Action.EXECUTE);
+        }
+    }
+
+    @Unique
+    private static long meknh_core$transfer(TileEntityMechanicalPipe self) {
+        Block block = self.getBlockState().getBlock();
+        return block instanceof MekPipeDefinitionHolder holder ? holder.meknh_core$definition().transfer() : 0L;
     }
 }

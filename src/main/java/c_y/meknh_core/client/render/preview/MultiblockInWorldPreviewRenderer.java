@@ -96,7 +96,7 @@ public final class MultiblockInWorldPreviewRenderer {
         MultiblockDefinition definition = block.definition();
         Direction facing = state.getValue(MultiblockControllerBlock.FACING);
         MultiblockPreviewShape shape = MultiblockPreviewShape.of(definition.structure(), pos, facing,
-                block.level(), !definition.noVoltage());
+                block.level());
         if (shape.entries().isEmpty()) {
             return;
         }

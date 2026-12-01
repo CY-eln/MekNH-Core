@@ -13,6 +13,6 @@ public final class MeknhJadePlugin implements IWailaPlugin {
 
     @Override
     public void registerClient(IWailaClientRegistration registration) {
-        registration.registerBlockComponent(new MultiblockStatusProvider(), MultiblockControllerBlock.class);
+        registration.registerBlockComponent(new MultiblockStatusProvider(), net.minecraft.world.level.block.Block.class);
     }
 }

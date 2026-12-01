@@ -78,6 +78,15 @@ public final class MultiblockRegistration {
                             c_y.meknh_core.common.gui.menu.HatchMenu::new,
                     net.minecraft.world.flag.FeatureFlags.VANILLA_SET));
 
+    /**
+     * 通用多方块控制器 GUI（只读信息屏）。
+     */
+    public static final DeferredHolder<MenuType<?>, MenuType<c_y.meknh_core.common.gui.menu.MultiblockMenu>>
+            MULTIBLOCK_MENU = MENU_TYPES.register("controller", () -> new MenuType<>(
+                    (net.neoforged.neoforge.network.IContainerFactory<c_y.meknh_core.common.gui.menu.MultiblockMenu>)
+                            c_y.meknh_core.common.gui.menu.MultiblockMenu::new,
+                    net.minecraft.world.flag.FeatureFlags.VANILLA_SET));
+
     private record ControllerBinding(DeferredBlock<? extends net.minecraft.world.level.block.Block> block,
                                      DeferredItem<?> item) {}
     private static final Map<ResourceLocation, ControllerBinding> EXTERNAL_CONTROLLERS = new HashMap<>();
@@ -115,9 +124,19 @@ public final class MultiblockRegistration {
         return java.util.Set.copyOf(ids);
     }
 
+    /**
+     * 控制器方块的注册路径。
+     *
+     * <p>多方块的控制器 ID 一律等于定义的 {@code id}（与焦炉等一致），不加等级前缀；
+     * 需要区分等级的场合请在 {@code id} 里自己写清楚。</p>
+     */
+    public static String controllerPath(MultiblockDefinition definition, MachineLevel level) {
+        return definition.id().getPath();
+    }
+
     public static List<String> generatedControllerIds(MultiblockDefinition definition) {
-        return definition.levels().stream().map(level -> MekNHCore.rl(definition.noVoltage()
-                ? definition.id().getPath() : MachineNames.internalPath(definition.id(), level)).toString()).toList();
+        return definition.levels().stream()
+                .map(level -> MekNHCore.rl(controllerPath(definition, level)).toString()).toList();
     }
 
     /** Apply only a fully validated plan, before registering any definitions. */
@@ -276,9 +295,7 @@ public final class MultiblockRegistration {
                 blocks.add(Map.entry(level, externalBlock));
                 continue;
             }
-            String path = definition.noVoltage()
-                    ? definition.id().getPath()
-                    : MachineNames.internalPath(definition.id(), level);
+            String path = controllerPath(definition, level);
             DeferredBlock<MultiblockControllerBlock> block = BLOCKS.registerBlock(
                     path,
                     properties -> new MultiblockControllerBlock(properties, definition, level),
@@ -308,9 +325,7 @@ public final class MultiblockRegistration {
         CONTROLLER_TYPES.put(definition.id(), blockEntityType);
 
         for (Map.Entry<MachineLevel, DeferredBlock<MultiblockControllerBlock>> entry : blocks) {
-            String path = definition.noVoltage()
-                    ? definition.id().getPath()
-                    : MachineNames.internalPath(definition.id(), entry.getKey());
+            String path = controllerPath(definition, entry.getKey());
             DeferredItem<?> item = binding != null ? binding.item() : ITEMS.registerItem(
                     path,
                     properties -> new MultiblockBlockItem(entry.getValue().get(), properties)
@@ -351,6 +366,8 @@ public final class MultiblockRegistration {
                             path,
                             properties -> new MultiblockPartBlock(properties, type, level, amp),
                             BlockBehaviour.Properties.of().strength(4.0F, 6.0F).requiresCorrectToolForDrops().sound(SoundType.METAL)
+                        // 运行时发光：蒸汽输入仓由控制器点亮（视觉上是自身光照，不改覆盖层）。
+                        .lightLevel(state -> state.getValue(MultiblockPartBlock.ACTIVE) ? 15 : 0)
                     );
                     DeferredItem<MultiblockBlockItem> item = ITEMS.registerItem(
                             path,
@@ -411,6 +428,8 @@ public final class MultiblockRegistration {
                 path,
                 properties -> new MultiblockPartBlock(properties, MultiblockPartType.STEAM_INPUT, level),
                 BlockBehaviour.Properties.of().strength(4.0F, 6.0F).requiresCorrectToolForDrops().sound(SoundType.METAL)
+                        // 运行时发光：蒸汽输入仓由控制器点亮（视觉上是自身光照，不改覆盖层）。
+                        .lightLevel(state -> state.getValue(MultiblockPartBlock.ACTIVE) ? 15 : 0)
         );
         DeferredItem<MultiblockBlockItem> item = ITEMS.registerItem(
                 path,
@@ -446,6 +465,8 @@ public final class MultiblockRegistration {
                 path,
                 properties -> new MultiblockPartBlock(properties, MultiblockPartType.COKE_OVEN_HATCH, level),
                 BlockBehaviour.Properties.of().strength(4.0F, 6.0F).requiresCorrectToolForDrops().sound(SoundType.METAL)
+                        // 运行时发光：蒸汽输入仓由控制器点亮（视觉上是自身光照，不改覆盖层）。
+                        .lightLevel(state -> state.getValue(MultiblockPartBlock.ACTIVE) ? 15 : 0)
         );
         DeferredItem<MultiblockBlockItem> item = ITEMS.registerItem(
                 path,
@@ -481,6 +502,8 @@ public final class MultiblockRegistration {
                 path,
                 properties -> new MultiblockPartBlock(properties, MultiblockPartType.PUMP_HATCH, level),
                 BlockBehaviour.Properties.of().strength(4.0F, 6.0F).requiresCorrectToolForDrops().sound(SoundType.METAL)
+                        // 运行时发光：蒸汽输入仓由控制器点亮（视觉上是自身光照，不改覆盖层）。
+                        .lightLevel(state -> state.getValue(MultiblockPartBlock.ACTIVE) ? 15 : 0)
         );
         DeferredItem<MultiblockBlockItem> item = ITEMS.registerItem(
                 path,
@@ -586,10 +609,13 @@ public final class MultiblockRegistration {
                 }
             }
         }
-        // 控制器：拥有者 / 安全等级能力
+        // 控制器：拥有者 / 安全等级能力，以及只读的物品视图（Jade 用来显示仓室里的物品图标）。
         for (MultiblockVariant variant : VARIANTS.values()) {
-            c_y.meknh_core.common.security.SecurityCapabilities.register(event,
-                    variant.blockEntityType().get());
+            BlockEntityType<?> type = variant.blockEntityType().get();
+            c_y.meknh_core.common.security.SecurityCapabilities.register(event, type);
+            event.registerBlockEntity(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, type,
+                    (blockEntity, side) -> blockEntity instanceof MultiblockControllerBlockEntity controller
+                            ? controller.itemContentsView() : null);
         }
     }
 

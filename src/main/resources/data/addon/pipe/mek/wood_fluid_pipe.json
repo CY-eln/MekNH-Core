@@ -1,5 +1,6 @@
 {
   "id": "wood_fluid_pipe",
+  "type": "mek",
   "capacity": 1000,
   "transfer": 100
 }
