@@ -24,6 +24,10 @@ public final class BoilerJadePlugin implements IWailaPlugin {
         registration.registerBlockDataProvider(MeknhTankJadeDataProvider.INSTANCE, MultiblockPartBlockEntity.class);
         registration.registerBlockDataProvider(MeknhTankJadeDataProvider.INSTANCE, MachineBlockEntity.class);
         registration.registerBlockDataProvider(MeknhTankJadeDataProvider.INSTANCE, CokeOvenControllerBlockEntity.class);
+        // 控制器：把每个仓室的内容物一起显示出来（与格雷一致）。
+        // 注册在 BlockEntity 上由 provider 自己判断类型，保证覆盖所有多方块控制器。
+        registration.registerBlockDataProvider(MultiblockPartsJadeProvider.INSTANCE,
+                net.minecraft.world.level.block.entity.BlockEntity.class);
         registration.registerBlockDataProvider(MeknhTankJadeDataProvider.INSTANCE,
                 mekanism.common.tile.transmitter.TileEntityMechanicalPipe.class);
         registration.registerBlockDataProvider(MeknhTankJadeDataProvider.INSTANCE,

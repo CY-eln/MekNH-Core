@@ -1,0 +1,19 @@
+{
+  "id": "steam_oven",
+  "level": "ULV",
+  "parallel": 8,
+  "time": "200",
+  "energy": 0.25,
+  "share": "true",
+  "结构": [
+    ["FFF", "BBB", "_B"],
+    ["FFF", "B#B", "_B"],
+    ["FFF", "B@B", "_B"]
+  ],
+  "组成": {
+    "B": ["meknh_core:steam_machine_casing",
+      {"allow": ["part:item_input", "part:item_output"]}],
+    "F": ["meknh_core:bronze_firebox_casing",
+      {"allow": "part:steam_input"}]
+  }
+}

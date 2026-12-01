@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "BBB",
+    "BMB",
+    "BBB"
+  ],
+  "key": {
+    "B": {"item": "meknh_core:bronze_brick_casing"},
+    "M": {"item": "meknh_core:lp_steam_macerator"}
+  },
+  "result": {
+    "id": "meknh_core:steam_macerator",
+    "count": 1
+  }
+}

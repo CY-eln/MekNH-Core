@@ -1,6 +1,9 @@
 package c_y.meknh_core.common.recipe;
 
+import c_y.meknh_core.api.recipe.MachineIngredient;
+import c_y.meknh_core.api.recipe.MachineRecipe;
 import java.util.Optional;
+import java.util.function.Predicate;
 import mekanism.api.Action;
 import mekanism.api.AutomationType;
 import mekanism.api.MekanismAPI;
@@ -20,9 +23,9 @@ import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 机器配方的输入视图：物品槽 + 流体罐 + 化学品罐。
+ * 机器配方的输入视图：物品槽 + 流体罐 + 化学品罐，并负责原料的统计、匹配与扣除。
  *
- * <p>配方匹配与消耗都通过本类完成，方块实体只需要把内部的输入容器交给它。
+ * <p>方块实体只需要把内部的输入容器交给它；配方本身（{@link MachineRecipe}）只描述字段。
  * 流体与化学品在 JSON 里既可以写注册名，也可以写 {@code #标签}。</p>
  */
 public final class MachineRecipeInput implements RecipeInput {
@@ -64,7 +67,7 @@ public final class MachineRecipeInput implements RecipeInput {
     /**
      * 统计所有输入槽里满足条件的物品总数。
      */
-    public int countItems(java.util.function.Predicate<ItemStack> predicate) {
+    public int countItems(Predicate<ItemStack> predicate) {
         int found = 0;
         for (int slot = 0; slot < this.items.getSlots(); slot++) {
             ItemStack stack = this.items.getStackInSlot(slot);
@@ -78,7 +81,7 @@ public final class MachineRecipeInput implements RecipeInput {
     /**
      * 从输入槽里扣除满足条件的物品，返回是否扣除成功（不足时不扣任何东西）。
      */
-    public boolean removeItems(java.util.function.Predicate<ItemStack> predicate, int count) {
+    public boolean removeItems(Predicate<ItemStack> predicate, int count) {
         if (this.countItems(predicate) < count) {
             return false;
         }
@@ -168,6 +171,94 @@ public final class MachineRecipeInput implements RecipeInput {
             remaining -= drained.getAmount();
         }
         return remaining <= 0L;
+    }
+
+    /**
+     * 一条原料在本输入里有多少份。
+     */
+    public long count(MachineIngredient ingredient) {
+        return switch (ingredient) {
+            case MachineIngredient.Item item -> this.countItems(item.ingredient());
+            case MachineIngredient.Tag tag -> this.countItems(stack -> stack.is(tag.tagKey()));
+            case MachineIngredient.Fluid fluid -> this.countFluid(fluid.fluid());
+            case MachineIngredient.Gas gas -> this.countChemical(gas.gas());
+        };
+    }
+
+    /**
+     * 单份配方需要消耗多少该原料。
+     */
+    public static int amountPerCraft(MachineIngredient ingredient) {
+        return switch (ingredient) {
+            case MachineIngredient.Item item -> item.count();
+            case MachineIngredient.Tag tag -> tag.count();
+            case MachineIngredient.Fluid fluid -> fluid.amount();
+            case MachineIngredient.Gas gas -> gas.amount();
+        };
+    }
+
+    /**
+     * 输入是否满足这条原料。
+     */
+    public boolean satisfies(MachineIngredient ingredient) {
+        int needed = amountPerCraft(ingredient);
+        return needed > 0 && this.count(ingredient) >= needed;
+    }
+
+    /**
+     * 输入是否满足整条配方（只看原料，模板配方由查找器另行解析）。
+     */
+    public boolean satisfies(MachineRecipe recipe) {
+        for (MachineIngredient ingredient : recipe.inputs()) {
+            if (!this.satisfies(ingredient)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 当前输入最多能并行执行多少份配方。
+     */
+    public int maxCrafts(MachineRecipe recipe) {
+        int max = Integer.MAX_VALUE;
+        for (MachineIngredient ingredient : recipe.inputs()) {
+            int needed = amountPerCraft(ingredient);
+            long available = this.count(ingredient);
+            int crafts = needed <= 0 ? 0 : (int)Math.min(Integer.MAX_VALUE, available / needed);
+            max = Math.min(max, crafts);
+            if (max <= 0) {
+                return 0;
+            }
+        }
+        return max;
+    }
+
+    /**
+     * 并行消耗多份配方原料。
+     */
+    public void consume(MachineRecipe recipe, int multiplier) {
+        if (multiplier <= 0) {
+            return;
+        }
+        for (MachineIngredient ingredient : recipe.inputs()) {
+            this.consume(ingredient, multiplier);
+        }
+    }
+
+    /**
+     * 并行消耗多份同一条原料。
+     */
+    public void consume(MachineIngredient ingredient, int multiplier) {
+        if (multiplier <= 0) {
+            return;
+        }
+        switch (ingredient) {
+            case MachineIngredient.Item item -> this.removeItems(item.ingredient(), item.count() * multiplier);
+            case MachineIngredient.Tag tag -> this.removeItems(stack -> stack.is(tag.tagKey()), tag.count() * multiplier);
+            case MachineIngredient.Fluid fluid -> this.removeFluid(fluid.fluid(), (long)fluid.amount() * multiplier);
+            case MachineIngredient.Gas gas -> this.removeChemical(gas.gas(), (long)gas.amount() * multiplier);
+        }
     }
 
     /**

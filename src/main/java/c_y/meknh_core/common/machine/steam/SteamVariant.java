@@ -15,7 +15,7 @@ import net.minecraft.util.StringRepresentable;
  *     <caption>蒸汽参数</caption>
  *     <tr><th>版本</th><th>ID 前缀</th><th>蒸汽/电量换算</th><th>配方时间倍率</th></tr>
  *     <tr><td>低压</td><td>{@code lp_steam}</td><td>1 mB = 1 FE</td><td>×2</td></tr>
- *     <tr><td>高压</td><td>{@code hp_steam}</td><td>2 mB = 1 FE</td><td>×0.5</td></tr>
+ *     <tr><td>高压</td><td>{@code hp_steam}</td><td>2 mB = 1 FE</td><td>×1（不再加速）</td></tr>
  * </table>
  *
  * <p>两种版本的蒸汽缓存都是 16000 mB，见 {@link c_y.meknh_core.common.data.voltage.VoltageTier#ULV}。</p>
@@ -28,9 +28,9 @@ public enum SteamVariant implements StringRepresentable {
     LOW("lp_steam", 1.0D, 2.0D),
 
     /**
-     * 高压蒸汽：同样电量要烧两倍蒸汽，但处理时间减半。
+     * 高压蒸汽：同样电量要烧两倍蒸汽，处理速度与默认一致（不再减半时间）。
      */
-    HIGH("hp_steam", 2.0D, 0.5D);
+    HIGH("hp_steam", 2.0D, 1.0D);
 
     public static final List<SteamVariant> ALL = List.of(values());
 

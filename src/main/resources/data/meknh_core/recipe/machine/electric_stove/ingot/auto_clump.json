@@ -1,0 +1,14 @@
+{
+  "type": "meknh_core:machine",
+  "id": "meknh_core:electric_stove",
+  "auto": true,
+  "level": "ULV",
+  "time": "10s",
+  "energy": 0.25,
+  "input": [
+    { "type": "tag", "tag": "c:clumps", "count": 1 }
+  ],
+  "output": [
+    { "type": "tag", "tag": "c:ingots", "count": 1 }
+  ]
+}

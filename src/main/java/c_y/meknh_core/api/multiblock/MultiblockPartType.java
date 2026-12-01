@@ -60,6 +60,14 @@ public enum MultiblockPartType {
     }
 
     /**
+     * 是否是「自带外观」的专属仓室：这类仓室有自己的模型，不参与成型后的外壳替换
+     * （例如焦炉仓永远是焦炉砖外观，水泵仓永远是自己的水泵外观）。
+     */
+    public boolean hasOwnAppearance() {
+        return this == COKE_OVEN_HATCH || this == PUMP_HATCH;
+    }
+
+    /**
      * JSON 里 {@code part:<id>} 使用的名字。
      */
     public String id() {

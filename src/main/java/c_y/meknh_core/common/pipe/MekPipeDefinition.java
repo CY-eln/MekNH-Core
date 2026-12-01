@@ -30,10 +30,19 @@ public record MekPipeDefinition(ResourceLocation id, int capacity, int transfer)
     }
 
     /**
-     * 空贴图路径：故意指向不存在的纹理，先用紫黑格占位。
+     * 中心方块面的贴图：{@code block/pipe/mek/<id>}。
      */
     public ResourceLocation texture() {
         return this.id.withPath("block/pipe/mek/" + this.id.getPath());
+    }
+
+    /**
+     * 连接段（伸出去的那截竖条）的贴图：{@code block/pipe/mek/<id>_connection}。
+     *
+     * <p>对应 Mek 大型管道模型里的 {@code side} / {@code side_opaque}；中心面用 {@link #texture()}。</p>
+     */
+    public ResourceLocation connectionTexture() {
+        return this.id.withPath("block/pipe/mek/" + this.id.getPath() + "_connection");
     }
 
     public static MekPipeDefinition parse(ResourceLocation fileId, JsonObject json) {

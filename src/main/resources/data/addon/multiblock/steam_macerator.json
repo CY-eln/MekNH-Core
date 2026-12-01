@@ -1,0 +1,16 @@
+﻿{
+  "id": "steam_macerator",
+  "level": "ULV",
+  "parallel": 8,
+  "time": "200",
+  "share": "true",
+  "结构": [
+    ["BBB", "BBB", "BBB"],
+    ["BBB", "B#B", "BBB"],
+    ["BBB", "B@B", "BBB"]
+  ],
+  "组成": {
+    "B": ["meknh_core:steam_machine_casing",
+      {"allow": ["part:item_input", "part:item_output", "part:steam_input"]}]
+  }
+}

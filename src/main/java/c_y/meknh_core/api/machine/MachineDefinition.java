@@ -1,7 +1,8 @@
 package c_y.meknh_core.api.machine;
 
+import c_y.meknh_core.api.recipe.MachineRecipe;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
-import c_y.meknh_core.common.recipe.MachineRecipe;
+import c_y.meknh_core.common.recipe.RecipeStats;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -148,14 +149,14 @@ public record MachineDefinition(ResourceLocation id, List<MachineLevel> levels, 
      * 由配方或机器默认值解析实际处理时间（tick）。
      */
     public int resolveTime(@Nullable MachineRecipe recipe) {
-        return recipe == null || recipe.time() < 0 ? this.time : recipe.time();
+        return RecipeStats.duration(recipe, this.time);
     }
 
     /**
      * 由配方或机器默认值解析实际电流（A/t）。
      */
     public double resolveEnergy(@Nullable MachineRecipe recipe) {
-        return recipe == null || recipe.energy() < 0.0D ? this.energy : recipe.energy();
+        return RecipeStats.power(recipe, this.energy);
     }
 
     /**

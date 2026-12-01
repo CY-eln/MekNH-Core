@@ -1,0 +1,14 @@
+{
+  "type": "meknh_core:machine",
+  "id": "meknh_core:forge_hammer",
+  "auto": true,
+  "level": "ULV",
+  "time": "5s",
+  "energy": 0.25,
+  "input": [
+    { "type": "tag", "tag": "c:ingots", "count": 3 }
+  ],
+  "output": [
+    { "type": "tag", "tag": "c:plates", "count": 2 }
+  ]
+}

@@ -33,6 +33,27 @@ public final class ClientEvents {
         for (DataFluidType type : DataFluidType.instances()) {
             event.registerFluidType(type.clientExtensions(), type);
         }
+        // “mek 槽位”占位流体：贴图和颜色都从栈上的化学品组件取，Mek 的管道渲染器会直接用它
+        event.registerFluidType(new net.neoforged.neoforge.client.extensions.common.IClientFluidTypeExtensions() {
+            private final ResourceLocation fallback = ResourceLocation.withDefaultNamespace("block/water_still");
+
+            @Override
+            public ResourceLocation getStillTexture(net.neoforged.neoforge.fluids.FluidStack stack) {
+                mekanism.api.chemical.Chemical chemical = c_y.meknh_core.common.pipe.MekPipeSlotFluid.chemical(stack);
+                return chemical == null ? this.fallback : chemical.getIcon();
+            }
+
+            @Override
+            public ResourceLocation getFlowingTexture(net.neoforged.neoforge.fluids.FluidStack stack) {
+                return getStillTexture(stack);
+            }
+
+            @Override
+            public int getTintColor(net.neoforged.neoforge.fluids.FluidStack stack) {
+                mekanism.api.chemical.Chemical chemical = c_y.meknh_core.common.pipe.MekPipeSlotFluid.chemical(stack);
+                return chemical == null ? 0xFFFFFFFF : 0xFF000000 | (chemical.getTint() & 0xFFFFFF);
+            }
+        }, c_y.meknh_core.common.pipe.MekPipeSlotFluid.TYPE.get());
     }
 
     @SubscribeEvent
@@ -58,6 +79,8 @@ public final class ClientEvents {
         event.register(MachineRegistration.MACHINE_MENU.get(), MachineScreen::create);
         event.register(BoilerRegistration.BOILER_MENU.get(), BoilerScreen::new);
         event.register(MultiblockRegistration.HATCH_MENU.get(), HatchScreen::new);
+        event.register(MultiblockRegistration.MULTIBLOCK_MENU.get(),
+                c_y.meknh_core.common.gui.screen.MultiblockScreen::new);
         event.register(c_y.meknh_core.common.coke.CokeOvenRegistration.COKE_OVEN_MENU.get(),
                 c_y.meknh_core.common.coke.CokeOvenScreen::new);
     }

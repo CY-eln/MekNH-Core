@@ -6,6 +6,7 @@ import c_y.meknh_core.decor.description.MachineNames;
 import com.mojang.serialization.MapCodec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleMenuProvider;
@@ -66,6 +67,17 @@ public class MachineBlock extends Block implements EntityBlock {
 
     public MachineLevel level() {
         return this.level;
+    }
+
+    /**
+     * 方块名与物品名用同一套规则（{@link MachineNames#displayName}）。
+     *
+     * <p>不覆盖时方块名走 {@code block.<命名空间>.<注册名>}，动态注册的机器没有这条键，
+     * 于是结构预览 / Jade 里会显示裸键；覆盖后新机器不需要额外写方块名翻译。</p>
+     */
+    @Override
+    public MutableComponent getName() {
+        return MachineNames.displayName(this.definition.id(), this.level);
     }
 
     @Override

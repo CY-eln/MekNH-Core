@@ -2,10 +2,14 @@ package c_y.meknh_core.common.blast;
 
 import c_y.meknh_core.api.machine.MachineItemHandler;
 import c_y.meknh_core.api.multiblock.*;
+import c_y.meknh_core.api.recipe.MachineIngredient;
+import c_y.meknh_core.api.recipe.MachineProduct;
+import c_y.meknh_core.api.recipe.MachineRecipe;
 import c_y.meknh_core.api.wrench.DismantleAware;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.common.data.voltage.VoltageTier;
-import c_y.meknh_core.common.recipe.*;
+import c_y.meknh_core.common.recipe.MachineRecipeInput;
+import c_y.meknh_core.common.recipe.MachineRecipeLookup;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -37,6 +41,12 @@ public class PrimitiveBlastFurnaceControllerBlockEntity extends MultiblockContro
         super(type, pos, state, definition, level);
     }
     public MachineItemHandler items() { return items; }
+
+    /**
+     * 土高炉的输入/输出槽也在控制器自己身上，Jade 要去控制器取内容物。
+     */
+    @Override
+    public MachineItemHandler ownItems() { return items; }
     public int blastProgress() { return blastProgress; }
     public int blastTotalTicks() { return Math.max(1, blastTotalTicks); }
     public BlockPos interiorPosition() { return worldPosition.relative(getBlockState().getValue(MultiblockControllerBlock.FACING).getOpposite()); }
@@ -99,8 +109,8 @@ public class PrimitiveBlastFurnaceControllerBlockEntity extends MultiblockContro
         for (int i = 0; i < 3; i++) reserved.setStackInSlot(i, items.getStackInSlot(i + 3).copy());
         // Execute on a shadow inventory, not independent simulate calls competing for the same space.
         for (var product : recipe.outputs()) {
-            if (!(product instanceof MachineOutput.ItemProduct item)) { resetProgress(); return; }
-            var type = MachineOutput.findItem(item.id());
+            if (!(product instanceof MachineProduct.ItemProduct item)) { resetProgress(); return; }
+            var type = MachineProduct.findItem(item.id());
             if (type == null || reserved.insertOutput(new ItemStack(type, item.count()), false) != item.count()) {
                 resetProgress(); return;
             }
@@ -114,7 +124,7 @@ public class PrimitiveBlastFurnaceControllerBlockEntity extends MultiblockContro
         if (++blastProgress >= blastTotalTicks) {
             // No callbacks can mutate inventory between reservation and commit on this server thread.
             for (int i = 0; i < 3; i++) items.setStackInSlot(i, remaining.getStackInSlot(i));
-            for (var product : recipe.outputs()) product.produce(this, world.random);
+            for (var product : recipe.outputs()) this.produce(product, world.random, 1);
             blastProgress = 0;
         }
         setChanged();

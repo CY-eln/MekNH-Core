@@ -104,7 +104,7 @@ public record MachineLevel(VoltageTier voltage, @Nullable SteamVariant steam) im
     }
 
     /**
-     * 配方时间倍率：电力机器为 1，低压蒸汽 ×2，高压蒸汽 ×0.5。
+     * 配方时间倍率：电力机器为 1，低压蒸汽 ×2，高压蒸汽 ×1（早期是 ×0.5，已取消加速）。
      */
     public double timeMultiplier() {
         return this.steam == null ? 1.0D : this.steam.timeMultiplier();

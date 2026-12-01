@@ -5,6 +5,7 @@ import c_y.meknh_core.api.multiblock.BucketFluidController;
 import c_y.meknh_core.api.multiblock.MultiblockControllerBlockEntity;
 import c_y.meknh_core.api.multiblock.MultiblockControllerGui;
 import c_y.meknh_core.api.multiblock.MultiblockDefinition;
+import c_y.meknh_core.api.recipe.MachineProduct;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.common.machine.DropperTankHolder;
 import java.util.List;
@@ -100,7 +101,7 @@ public class CokeOvenControllerBlockEntity extends MultiblockControllerBlockEnti
      * 当前匹配到的炼焦配方；结构/输入变化后重新匹配。
      */
     @Nullable
-    private c_y.meknh_core.common.recipe.MachineRecipe cokeRecipe;
+    private c_y.meknh_core.api.recipe.MachineRecipe cokeRecipe;
 
     /**
      * 供 GUI 读取的进度（tick）。
@@ -136,8 +137,8 @@ public class CokeOvenControllerBlockEntity extends MultiblockControllerBlockEnti
             this.cokeRecipe = this.findRecipe(world);
         }
         if (this.cokeRecipe == null
-                || !this.cokeRecipe.matches(this.recipeInput(), world)
-                || !this.cokeRecipe.canFitOutputs(this)) {
+                || !this.recipeInput().satisfies(this.cokeRecipe)
+                || !this.canAccept(this.cokeRecipe, 1)) {
             this.cokeProgress = 0;
             this.setActiveState(false);
             return;
@@ -150,16 +151,16 @@ public class CokeOvenControllerBlockEntity extends MultiblockControllerBlockEnti
             return;
         }
         this.cokeProgress = 0;
-        this.cokeRecipe.consumeInputs(this.recipeInput());
-        for (c_y.meknh_core.common.recipe.MachineOutput.Product product : this.cokeRecipe.outputs()) {
-            product.produce(this, world.random);
+        this.recipeInput().consume(this.cokeRecipe, 1);
+        for (MachineProduct product : this.cokeRecipe.outputs()) {
+            this.produce(product, world.random, 1);
         }
         this.cokeRecipe = null;
         this.setChanged();
     }
 
     @Nullable
-    private c_y.meknh_core.common.recipe.MachineRecipe findRecipe(net.minecraft.world.level.Level world) {
+    private c_y.meknh_core.api.recipe.MachineRecipe findRecipe(net.minecraft.world.level.Level world) {
         var holder = c_y.meknh_core.common.recipe.MachineRecipeLookup.find(world, this.definition().id(),
                 c_y.meknh_core.common.data.voltage.VoltageTier.ULV, this.recipeInput());
         return holder == null ? null : holder.value();
@@ -190,6 +191,19 @@ public class CokeOvenControllerBlockEntity extends MultiblockControllerBlockEnti
      */
     public MachineItemHandler coalItems() {
         return this.items;
+    }
+
+    /**
+     * 焦炉的输入/输出槽在控制器自己身上，Jade 汇总时要一起显示。
+     */
+    @Override
+    public MachineItemHandler ownItems() {
+        return this.items;
+    }
+
+    @Override
+    public FluidTank ownFluidTank() {
+        return this.tank;
     }
 
     /**

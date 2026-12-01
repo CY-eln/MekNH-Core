@@ -1,0 +1,27 @@
+{
+  "type": "meknh_core:auto_compression",
+  "machine": "meknh_core:compressor",
+  "counts": [9],
+  "level": "ULV",
+  "time": "5s",
+  "energy": 0.25,
+  "blacklist": [
+    "minecraft:coal",
+    "minecraft:charcoal",
+    "minecraft:redstone"
+  ],
+  "whitelist": [
+    "#c:ingots",
+    "#c:nuggets",
+    "#c:gems"
+  ],
+  "decompress": [
+    { "output": "#c:ingots", "machine": "meknh_core:forge_hammer" },
+    { "output": "#c:nuggets", "machine": "meknh_core:macerator" },
+    { "output": "meknh_core:any", "machine": "meknh_core:macerator" }
+  ],
+  "decompress_blacklist": [
+    "minecraft:coal",
+    "minecraft:charcoal"
+  ]
+}

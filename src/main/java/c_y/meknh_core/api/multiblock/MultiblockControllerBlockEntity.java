@@ -3,13 +3,14 @@ package c_y.meknh_core.api.multiblock;
 import c_y.meknh_core.api.machine.CombinedChemicalHandler;
 import c_y.meknh_core.api.machine.CombinedFluidHandler;
 import c_y.meknh_core.api.machine.MachineItemHandler;
+import c_y.meknh_core.api.recipe.MachineRecipe;
 import c_y.meknh_core.common.data.overclock.Overclock;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.common.data.voltage.VoltageTier;
 import c_y.meknh_core.common.recipe.MachineOutput;
-import c_y.meknh_core.common.recipe.MachineRecipe;
 import c_y.meknh_core.common.recipe.MachineRecipeInput;
 import c_y.meknh_core.common.recipe.MachineRecipeLookup;
+import com.mojang.logging.LogUtils;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -39,7 +40,6 @@ import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import net.neoforged.neoforge.items.IItemHandler;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
-import com.mojang.logging.LogUtils;
 
 /**
  * 多方块控制器：结构匹配 + 仓室聚合 + 配方执行。
@@ -57,7 +57,7 @@ import com.mojang.logging.LogUtils;
  * 右键控制器会在聊天栏打印结构状态，方便搭结构时排查。</p>
  */
 public class MultiblockControllerBlockEntity extends BlockEntity implements MachineOutput,
-        c_y.meknh_core.common.security.SecureBlockEntity {
+        c_y.meknh_core.common.security.SecureBlockEntity, MultiblockControllerGui {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
@@ -73,14 +73,37 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
     }
 
     /**
-     * 未成型时的结构复检间隔（tick）。
+     * 未成型时的结构复检间隔（tick）。与格雷一致：格雷的异步结构扫描每 5 tick 跑一轮，
+     * 控制器每 4 轮（20 tick）检查一次未成型结构。
      */
     public static final int CHECK_INTERVAL = 20;
 
     /**
      * 成型后的结构复检间隔（tick）。
+     *
+     * <p>格雷的成型结构主要靠方块变化事件失效，没有周期复检；这里保留 20 tick 的兜底复检，
+     * 节奏与格雷的结构检查相同（1 秒一次）。</p>
      */
-    public static final int VALIDATE_INTERVAL = 40;
+    public static final int VALIDATE_INTERVAL = 20;
+
+    /**
+     * 空闲多久之后才把控制器/燃烧室切回「未激活」。
+     *
+     * <p>配方批次之间会有一两 tick 的空档，立刻熄火会让贴图一闪一闪。</p>
+     */
+    public static final int IDLE_GRACE_TICKS = 20;
+
+    /**
+     * 蒸汽多方块的蒸汽换算：{@code 2 mB = 1 FE}，与格雷 {@code SteamParallelMultiblockMachine.CONVERSION_RATE} 一致。
+     *
+     * <p>多方块不分低压/高压，恒用这个比率；低压/高压的 1 : 2 只用于单方块蒸汽机器。</p>
+     */
+    public static final long STEAM_MULTIBLOCK_MB_PER_FE = 2L;
+
+    /**
+     * 蒸汽多方块的配方时长倍率：固定 ×1.5，与格雷 {@code durationMultiplier(1.5)} 一致。
+     */
+    public static final double STEAM_MULTIBLOCK_TIME_MULTIPLIER = 1.5D;
 
     private final MultiblockDefinition definition;
     private final MachineLevel machineLevel;
@@ -104,6 +127,7 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
     private long energyPerTick;
     private long steamPerTick;
     private boolean running;
+    private int idleTicks;
 
     private String lastError = "";
 
@@ -124,6 +148,135 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
 
     public boolean isFormed() {
         return this.formed;
+    }
+
+    /**
+     * 当前并行数（未运行时为 1）。
+     */
+    public int activeParallel() {
+        return Math.max(1, this.activeParallel);
+    }
+
+    /**
+     * 并行上限：结构 JSON 的 {@code parallel}，没写就用等级默认值。
+     */
+    public int maxParallel() {
+        int configured = this.definition.parallel();
+        return configured > 0 ? configured : this.machineLevel.parallel();
+    }
+
+    /**
+     * 当前超频次数。
+     */
+    public int overclocks() {
+        return this.overclocks;
+    }
+
+    /**
+     * 所有蒸汽仓里的蒸汽总量（供 GUI / Jade 汇总用）。
+     */
+    public long steamStored() {
+        return this.storedSteam();
+    }
+
+    /**
+     * 所有蒸汽仓的容量总和。
+     */
+    public long steamCapacity() {
+        long total = 0L;
+        for (MultiblockPart part : this.parts) {
+            if (part instanceof MultiblockPartBlockEntity partEntity
+                    && partEntity.partType() == MultiblockPartType.STEAM_INPUT
+                    && partEntity.chemicalTank() != null) {
+                total += partEntity.chemicalTank().getCapacity();
+            }
+        }
+        return total;
+    }
+
+    /**
+     * 所有能源仓里的能量总量。
+     */
+    public long energyStored() {
+        return this.storedEnergy();
+    }
+
+    /**
+     * 所有能源仓的容量总和。
+     */
+    public long energyCapacity() {
+        long total = 0L;
+        for (MultiblockPart part : this.parts) {
+            if (part instanceof MultiblockPartBlockEntity partEntity
+                    && partEntity.partType() == MultiblockPartType.ENERGY_INPUT
+                    && partEntity.energyStorage() != null) {
+                total += partEntity.energyStorage().getMaxEnergyStored();
+            }
+        }
+        return total;
+    }
+
+    /**
+     * 通用多方块界面：一个只读信息屏（结构/状态/并行/蒸汽/能量/进度）。
+     *
+     * <p>焦炉、土高炉这类自带槽位与储罐的控制器会覆盖本方法，打开各自的菜单。</p>
+     */
+    @Override
+    public boolean openControllerGui(net.minecraft.server.level.ServerPlayer player) {
+        player.openMenu(new net.minecraft.world.SimpleMenuProvider(
+                        (windowId, inventory, p) -> new c_y.meknh_core.common.gui.menu.MultiblockMenu(
+                                windowId, inventory, this),
+                        this.getBlockState().getBlock().getName()),
+                buffer -> buffer.writeBlockPos(this.worldPosition));
+        return true;
+    }
+
+    /**
+     * 当前接入的仓室（未成型时为空）。
+     */
+    public List<MultiblockPart> parts() {
+        return this.parts;
+    }
+
+    /**
+     * 控制器自己的物品栏（焦炉这种把输入/输出槽放在控制器上的多方块用）。
+     *
+     * <p>普通控制器的物品都在仓室里，返回 {@code null}。</p>
+     */
+    @Nullable
+    public MachineItemHandler ownItems() {
+        return null;
+    }
+
+    /**
+     * 控制器自己的流体罐（焦炉的杂酚油罐这种）；没有则返回 {@code null}。
+     *
+     * <p>和 {@link #ownItems()} 一起构成「存储挂在控制器身上」的约定：
+     * 这种多方块的仓室只是代理，Jade 要去控制器取内容物。</p>
+     */
+    @Nullable
+    public net.neoforged.neoforge.fluids.capability.templates.FluidTank ownFluidTank() {
+        return null;
+    }
+
+    /**
+     * 所有仓室（以及控制器自己的槽位）的**只读**物品视图。
+     *
+     * <p>暴露成物品能力只是为了 Jade 这类只读展示：带贴图的物品列表由 Jade 自带的物品组件画，
+     * 我们不需要自己实现；插入/抽取一律拒绝，控制器不会因此多出一组接口。</p>
+     */
+    public IItemHandler itemContentsView() {
+        List<MachineItemHandler> handlers = new ArrayList<>();
+        MachineItemHandler own = this.ownItems();
+        if (own != null) {
+            handlers.add(own);
+        }
+        for (MultiblockPart part : this.parts) {
+            if (part instanceof MultiblockPartBlockEntity entity && entity.items() != null) {
+                handlers.add(entity.items());
+            }
+        }
+        return handlers.isEmpty() ? EmptyItemHandler.INSTANCE : new CombinedItemHandler(handlers, true);
     }
 
     public boolean isRunning() {
@@ -280,6 +433,11 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         MultiblockStructureClaims.release(world, this.worldPosition);
         MultiblockStructureClaims.claim(world, this.worldPosition, this.definition.share(), claimedCells);
         this.applyParts(result.parts());
+        BlockState controllerState = this.getBlockState();
+        if (controllerState.hasProperty(MultiblockControllerBlock.ACTIVE)) {
+            // 每轮结构复检都对齐一次燃烧室：即使控制器早就是 active，也能补上没亮的火箱。
+            this.setFireboxesActive(controllerState.getValue(MultiblockControllerBlock.ACTIVE));
+        }
         if (!this.formed) {
             this.formed = true;
             this.setFormedState(true);
@@ -318,6 +476,27 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
             part.linkController(this.worldPosition);
         }
         this.parts = List.copyOf(matched);
+        // 成型外观：每个仓室换成「它替换掉的那个方块」的外壳（与格雷一致）。
+        for (MultiblockPart part : matched) {
+            if (part instanceof MultiblockPartBlockEntity entity) {
+                entity.applyFormedCasing(this.cellBaseBlock(entity.getBlockPos()));
+            }
+        }
+    }
+
+    /**
+     * 某个仓室占用的结构格子里，原本应该是哪个方块。
+     */
+    @Nullable
+    private ResourceLocation cellBaseBlock(BlockPos pos) {
+        for (MultiblockStructure.Cell cell : this.definition.structure().cells()) {
+            BlockPos cellPos = MultiblockStructure.offset(this.worldPosition, cell.dx(), cell.dy(), cell.dz(),
+                    this.facing());
+            if (cellPos.equals(pos)) {
+                return MultiblockCasings.baseBlock(cell);
+            }
+        }
+        return null;
     }
 
     private void deform() {
@@ -336,8 +515,11 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         this.energyPerTick = 0L;
         this.steamPerTick = 0L;
         this.running = false;
+        this.idleTicks = 0;
         this.setFormedState(false);
         this.setActiveState(false);
+        // 兜底：即使控制器的 active 已经是 false，也把结构里的燃烧室熄掉。
+        this.setFireboxesActive(false);
         this.setChanged();
     }
 
@@ -371,6 +553,48 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         }
         world.setBlock(this.worldPosition, state.setValue(MultiblockControllerBlock.ACTIVE, active),
                 Block.UPDATE_CLIENTS);
+        // 只有状态真的变化时才扫一遍结构里的燃烧室，避免每 tick 遍历 27 个格子。
+        this.setFireboxesActive(active);
+    }
+
+    /**
+     * 没在干活时的处理：不立刻熄火，连续空闲超过 {@link #IDLE_GRACE_TICKS} 才切回未激活。
+     *
+     * <p>否则每批配方做完都会有一 tick 的「未激活」，控制器覆盖层与燃烧室会一闪一闪。</p>
+     */
+    private void markIdle() {
+        this.running = false;
+        if (this.idleTicks < Integer.MAX_VALUE) {
+            this.idleTicks++;
+        }
+        if (this.idleTicks >= IDLE_GRACE_TICKS) {
+            this.setActiveState(false);
+        }
+    }
+
+    /**
+     * 结构里的燃烧室外壳跟着控制器一起点火/熄火（与格雷一致）。
+     */
+    private void setFireboxesActive(boolean active) {
+        Level world = this.getLevel();
+        if (world == null || world.isClientSide || (active && !this.formed)) {
+            return;
+        }
+        for (MultiblockStructure.Cell cell : this.definition.structure().cells()) {
+            BlockPos pos = MultiblockStructure.offset(this.worldPosition, cell.dx(), cell.dy(), cell.dz(),
+                    this.facing());
+            BlockState state = world.getBlockState(pos);
+            if (state.getBlock() instanceof c_y.meknh_core.common.casing.FireboxCasingBlock) {
+                c_y.meknh_core.common.casing.FireboxCasingBlock.setActive(world, pos, active);
+            }
+            // 蒸汽输入仓：运行时切到自发光覆盖层（和燃烧室点火同一个开关）。
+            if (state.getBlock() instanceof MultiblockPartBlock partBlock
+                    && partBlock.partType() == MultiblockPartType.STEAM_INPUT
+                    && state.hasProperty(MultiblockPartBlock.ACTIVE)
+                    && state.getValue(MultiblockPartBlock.ACTIVE) != active) {
+                world.setBlock(pos, state.setValue(MultiblockPartBlock.ACTIVE, active), Block.UPDATE_ALL);
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -383,17 +607,16 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         }
         if (this.activeRecipe == null) {
             if (!this.startRecipe(world)) {
-                this.setActiveState(false);
-                this.running = false;
+                this.markIdle();
                 return;
             }
         }
         if (!this.consumePower()) {
-            this.setActiveState(false);
-            this.running = false;
+            this.markIdle();
             return;
         }
         this.progress++;
+        this.idleTicks = 0;
         this.running = true;
         this.setActiveState(true);
         if (this.progress >= this.totalTicks) {
@@ -415,6 +638,7 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
                 : (this.machineLevel.isSteam() ? this.machineLevel.recipeTier() : energyLevel.voltage());
 
         MachineRecipeInput input = this.recipeInput();
+        // 配方族就是多方块 ID；想让多方块跑别的机器的配方，在配方 JSON 里写 extra_type。
         RecipeHolder<MachineRecipe> holder = MachineRecipeLookup.find(world, this.definition.id(),
                 allowedTier, input);
         if (holder == null) {
@@ -422,15 +646,18 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         }
         MachineRecipe recipe = holder.value();
 
-        int parallelLimit = noVoltage ? 1 : this.machineLevel.parallel();
-        int parallel = Math.min(parallelLimit, recipe.maxCrafts(input));
+        // JSON 的 parallel 优先，未声明时沿用等级的默认并行（蒸汽等级默认 1）。
+        int declaredParallel = this.definition.parallel();
+        int parallelLimit = noVoltage ? 1
+                : (declaredParallel > 0 ? declaredParallel : this.machineLevel.parallel());
+        int parallel = Math.min(parallelLimit, input.maxCrafts(recipe));
         if (parallel < 1) {
             return false;
         }
-        while (parallel > 1 && !recipe.canFitOutputs(this, parallel)) {
+        while (parallel > 1 && !this.canAccept(recipe, parallel)) {
             parallel--;
         }
-        if (!recipe.canFitOutputs(this, parallel)) {
+        if (!this.canAccept(recipe, parallel)) {
             return false;
         }
 
@@ -448,10 +675,17 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
             double amperage = this.definition.resolveEnergy(recipe);
             // 超频次数由能源仓等级决定，而不是控制器方块等级。
             countedOverclocks = Overclock.count(energyLevel, recipe.level());
-            countedTicks = Overclock.ticks(baseTicks, countedOverclocks, this.machineLevel);
+            if (this.machineLevel.isSteam()) {
+                // 与格雷 SteamParallelMultiblockMachine 对齐：
+                // 多方块不分低压/高压，恒 2 mB = 1 FE（CONVERSION_RATE = 2.0）；
+                // 时长固定 ×1.5（不是单方块的 ×2 / ×1）；只接受 ≤LV 的配方（见上面的 allowedTier）。
+                countedTicks = Math.max(1, (int) Math.round(baseTicks * STEAM_MULTIBLOCK_TIME_MULTIPLIER));
+            } else {
+                countedTicks = Overclock.ticks(baseTicks, countedOverclocks, this.machineLevel);
+            }
             long power = Overclock.energyPerTick(amperage, recipe.level(), countedOverclocks);
             countedEnergyPerTick = this.machineLevel.isSteam() ? 0L : power;
-            countedSteamPerTick = this.machineLevel.isSteam() ? this.machineLevel.steamPerTick(power) : 0L;
+            countedSteamPerTick = this.machineLevel.isSteam() ? power * STEAM_MULTIBLOCK_MB_PER_FE : 0L;
         }
 
         if (!this.canAfford(countedEnergyPerTick, countedSteamPerTick)) {
@@ -467,7 +701,7 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         this.steamPerTick = countedSteamPerTick;
         this.progress = 0;
 
-        recipe.consumeInputs(input, parallel);
+        input.consume(recipe, parallel);
         this.setChanged();
         return true;
     }
@@ -542,7 +776,7 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
     private void finishRecipe(Level world) {
         MachineRecipe recipe = this.activeRecipe;
         if (recipe != null) {
-            recipe.produce(this, world.random, this.activeParallel);
+            this.produce(recipe, world.random, this.activeParallel);
         }
         this.activeRecipe = null;
         this.activeRecipeId = null;
@@ -553,7 +787,7 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         this.energyPerTick = 0L;
         this.steamPerTick = 0L;
         this.running = false;
-        this.setActiveState(false);
+        // 不立刻熄火：下一 tick 若还有料会直接接着跑，避免批次之间闪一下未激活。
         this.setChanged();
     }
 
@@ -818,9 +1052,15 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
 
         private final List<MachineItemHandler> handlers;
         private final int[] offsets;
+        private final boolean readOnly;
 
         private CombinedItemHandler(List<MachineItemHandler> handlers) {
+            this(handlers, false);
+        }
+
+        private CombinedItemHandler(List<MachineItemHandler> handlers, boolean readOnly) {
             this.handlers = List.copyOf(handlers);
+            this.readOnly = readOnly;
             this.offsets = new int[this.handlers.size()];
             int total = 0;
             for (int index = 0; index < this.handlers.size(); index++) {
@@ -861,6 +1101,10 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
 
         @Override
         public ItemStack extractItem(int slot, int amount, boolean simulate) {
+            if (this.readOnly) {
+                // 只读视图只给 Jade 之类的展示用，不能被管道/漏斗抽走。
+                return ItemStack.EMPTY;
+            }
             int index = this.handlerIndex(slot);
             return index < 0 ? ItemStack.EMPTY
                     : this.handlers.get(index).extractItem(slot - this.offsets[index], amount, simulate);

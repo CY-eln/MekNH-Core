@@ -14,6 +14,11 @@ import snownee.jade.api.config.IPluginConfig;
 
 /**
  * 控制器方块顶部的结构状态：成型绿色、不完整红色。
+ *
+ * <p>仓室里的内容物由 Mek 的 Jade 渲染器（{@code MEK_DATA}）与 Jade 自带的
+ * 物品组件（控制器暴露的只读物品能力）负责，这里只管状态文字。</p>
+ *
+ * <p>注册在 {@code Block.class} 上并在这里判断属性，保证覆盖所有多方块控制器（含子类）。</p>
  */
 public final class MultiblockStatusProvider implements IBlockComponentProvider {
 
@@ -31,12 +36,15 @@ public final class MultiblockStatusProvider implements IBlockComponentProvider {
             return;
         }
         boolean formed = state.getValue(MultiblockControllerBlock.FORMED);
-        tooltip.add(Component.translatable(formed
+        // 第 0 行是 Jade 的 ObjectNameProvider 加进来的方块名（优先级 -10100），不能被顶掉；
+        // 这条只做「内容第一行」，所以插在标题后面。
+        int index = Math.min(1, tooltip.size());
+        tooltip.add(index, Component.translatable(formed
                         ? "jade.meknh_core.multiblock.formed"
                         : "jade.meknh_core.multiblock.unformed")
                 .withStyle(formed ? ChatFormatting.GREEN : ChatFormatting.RED));
         if (formed && state.getBlock() instanceof PrimitivePumpControllerBlock) {
-            tooltip.add(Component.translatable("jade.meknh_core.waterpump.output", 250));
+            tooltip.add(index + 1, Component.translatable("jade.meknh_core.waterpump.output", 250));
         }
     }
 }

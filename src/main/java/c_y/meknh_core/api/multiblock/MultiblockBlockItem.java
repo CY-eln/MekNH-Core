@@ -2,7 +2,6 @@ package c_y.meknh_core.api.multiblock;
 
 import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.decor.description.MachineDescriptions;
-import c_y.meknh_core.decor.description.MachineNames;
 import java.util.List;
 import java.util.Locale;
 import mekanism.api.text.EnumColor;
@@ -41,15 +40,8 @@ public class MultiblockBlockItem extends BlockItem {
             return part.displayName();
         }
         if (block instanceof MultiblockControllerBlock controller) {
-            Component name = Component.translatable("multiblock."
-                    + controller.definition().id().getNamespace()
-                    + "." + controller.definition().id().getPath());
-            if (controller.definition().noVoltage()) {
-                // 无电压多方块（蒸汽/原始机器）直接用本名，不加等级前缀。
-                return name;
-            }
-            return Component.translatable("multiblock.meknh_core.controller",
-                    MachineNames.tierName(controller.level()), name);
+            // 名字就是多方块本名，不加「低压蒸汽多方块：」这种前缀。
+            return Component.translatable(controller.definition().translationKey());
         }
         return super.getName(stack);
     }
@@ -77,9 +69,7 @@ public class MultiblockBlockItem extends BlockItem {
             return Component.translatable("multiblock.meknh_core.part." + part.partType().id() + ".description");
         }
         if (block instanceof MultiblockControllerBlock controller) {
-            return Component.translatable("multiblock."
-                    + controller.definition().id().getNamespace()
-                    + "." + controller.definition().id().getPath() + ".description");
+            return Component.translatable(controller.definition().translationKey() + ".description");
         }
         return Component.empty();
     }
@@ -124,7 +114,7 @@ public class MultiblockBlockItem extends BlockItem {
             }
         }
         tooltip.add(Component.translatable("machine.meknh_core.tooltip.tier",
-                Component.literal(MachineDescriptions.tierText(level))).withStyle(ChatFormatting.GRAY));
+                Component.literal(multiblockTier(level))).withStyle(ChatFormatting.GRAY));
     }
 
     private static void addControllerDetails(MultiblockControllerBlock controller, List<Component> tooltip) {
@@ -134,24 +124,13 @@ public class MultiblockBlockItem extends BlockItem {
             tooltip.add(Component.translatable("multiblock.meknh_core.tooltip.novoltage")
                     .withStyle(ChatFormatting.GRAY));
         } else {
+            // 控制器本身不存任何东西（蒸汽/能量都在仓室与结构里），所以只显示等级，不显示容量。
             MachineLevel level = controller.level();
-            if (level.isSteam()) {
-                tooltip.add(label("multiblock.meknh_core.tooltip.steam", number(level.steamCapacity())));
-            } else {
-                tooltip.add(label("multiblock.meknh_core.tooltip.energy", number(level.energyCapacity())));
-            }
             tooltip.add(Component.translatable("machine.meknh_core.tooltip.tier",
-                    Component.literal(MachineDescriptions.tierText(level))).withStyle(ChatFormatting.GRAY));
+                    Component.literal(multiblockTier(level))).withStyle(ChatFormatting.GRAY));
         }
         tooltip.add(Component.translatable("multiblock.meknh_core.tooltip.structure",
                 structure.sizeX(), structure.sizeY(), structure.sizeZ()).withStyle(ChatFormatting.GRAY));
-        if (definition.noVoltage()) {
-            tooltip.add(Component.translatable("multiblock.meknh_core.tooltip.recipe_time",
-                    definition.time()).withStyle(ChatFormatting.GRAY));
-        } else {
-            tooltip.add(Component.translatable("multiblock.meknh_core.tooltip.recipe",
-                    definition.time(), shortDouble(definition.energy())).withStyle(ChatFormatting.GRAY));
-        }
         tooltip.add(Component.translatable("machine.meknh_core.tooltip.security_hint")
                 .withStyle(ChatFormatting.DARK_GRAY));
         // 预览手势只在「控制器物品」上出现：仓室物品走 addPartDetails，不会执行到这里。
@@ -163,16 +142,16 @@ public class MultiblockBlockItem extends BlockItem {
         return Component.translatable(key, value).withStyle(ChatFormatting.GRAY);
     }
 
+    /**
+     * 多方块只分 ULV：蒸汽（低压/高压）在多方块里统一显示成 ULV，只有单方块机器才区分 LP/HP。
+     */
+    private static String multiblockTier(MachineLevel level) {
+        return level.isSteam() ? "ULV" : MachineDescriptions.tierText(level);
+    }
+
 
     private static String number(long value) {
         return String.format(Locale.ROOT, "%,d", value);
-    }
-
-    private static String shortDouble(double value) {
-        if (Math.abs(value - Math.rint(value)) < 1.0E-6D) {
-            return Long.toString((long) Math.rint(value));
-        }
-        return String.format(Locale.ROOT, "%.2f", value);
     }
 
     private static boolean isKeyDownN() {

@@ -92,8 +92,30 @@ public final class MultiblockDataLoader {
         }
         MultiblockRegistration.applyControllerPlan(plan);
         definitions.sort(java.util.Comparator.comparing(d -> d.id().toString()));
-        for (MultiblockDefinition definition : definitions) MultiblockRegistration.register(definition);
+        for (MultiblockDefinition definition : definitions) {
+            if (hasStaticControllerAssets(definition)) {
+                MultiblockRegistration.registerStaticControllerAssets(definition.id());
+            }
+            MultiblockRegistration.register(definition);
+        }
         LOGGER.info("Loaded {} data-driven multiblock definition(s)", definitions.size());
         return definitions.size();
+    }
+
+    /**
+     * 判断这个多方块是否自带静态控制器资源（{@code assets/<ns>/blockstates/<控制器ID>.json}）。
+     *
+     * <p>带静态资源的控制器不会被运行时的模型生成覆盖，因此贴图/动画可以手写。</p>
+     */
+    private static boolean hasStaticControllerAssets(MultiblockDefinition definition) {
+        for (String id : MultiblockRegistration.generatedControllerIds(definition)) {
+            ResourceLocation location = ResourceLocation.tryParse(id);
+            if (location == null) continue;
+            String path = "/assets/" + location.getNamespace() + "/blockstates/" + location.getPath() + ".json";
+            if (MultiblockDataLoader.class.getResource(path) != null) {
+                return true;
+            }
+        }
+        return false;
     }
 }

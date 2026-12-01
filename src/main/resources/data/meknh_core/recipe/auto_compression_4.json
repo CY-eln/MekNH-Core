@@ -1,0 +1,19 @@
+{
+  "type": "meknh_core:auto_compression",
+  "machine": "meknh_core:compressor",
+  "counts": [4],
+  "level": "ULV",
+  "time": "5s",
+  "energy": 0.25,
+  "blacklist": ["minecraft:iron_trapdoor"],
+  "whitelist": [
+    "#c:ingots",
+    "#c:nuggets",
+    "#c:gems",
+    "#c:gems/fluix"
+  ],
+  "decompress": [
+    { "output": "meknh_core:any", "machine": "meknh_core:macerator" }
+  ],
+  "decompress_blacklist": []
+}

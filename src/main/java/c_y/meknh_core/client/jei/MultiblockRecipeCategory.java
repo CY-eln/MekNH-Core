@@ -3,12 +3,12 @@ package c_y.meknh_core.client.jei;
 import c_y.meknh_core.MekNHCore;
 import c_y.meknh_core.api.multiblock.MultiblockDefinition;
 import c_y.meknh_core.api.multiblock.MultiblockRegistration;
+import c_y.meknh_core.api.recipe.MachineIngredient;
+import c_y.meknh_core.api.recipe.MachineProduct;
+import c_y.meknh_core.api.recipe.MachineRecipe;
 import c_y.meknh_core.common.coke.CokeOvenLayout;
 import c_y.meknh_core.common.gui.layout.MachineGuiTextures;
 import c_y.meknh_core.common.gui.render.GuiDraw;
-import c_y.meknh_core.common.recipe.MachineIngredient;
-import c_y.meknh_core.common.recipe.MachineOutput;
-import c_y.meknh_core.common.recipe.MachineRecipe;
 import mezz.jei.api.gui.builder.IRecipeLayoutBuilder;
 import mezz.jei.api.gui.drawable.IDrawable;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
@@ -115,7 +115,7 @@ public final class MultiblockRecipeCategory implements IRecipeCategory<MachineRe
         int itemInput = 0;
         int fluidInput = 0;
         for (MachineIngredient ingredient : recipe.inputs()) {
-            if (ingredient instanceof MachineIngredient.Item) {
+            if (ingredient instanceof MachineIngredient.Item || ingredient instanceof MachineIngredient.Tag) {
                 var slot = builder.addInputSlot(INPUT_X + 1, SLOT_Y + 1 + itemInput * ROW_STEP);
                 MachineRecipeCategory.addIngredient(slot, ingredient);
                 itemInput++;
@@ -132,8 +132,8 @@ public final class MultiblockRecipeCategory implements IRecipeCategory<MachineRe
         }
         int itemOutput = 0;
         int fluidOutput = 0;
-        for (MachineOutput.Product product : recipe.outputs()) {
-            if (product instanceof MachineOutput.ItemProduct) {
+        for (MachineProduct product : recipe.outputs()) {
+            if (product instanceof MachineProduct.ItemProduct) {
                 var slot = builder.addOutputSlot(OUTPUT_X + 1, SLOT_Y + 1 + itemOutput * ROW_STEP);
                 MachineRecipeCategory.addProduct(slot, product);
                 itemOutput++;
@@ -141,7 +141,7 @@ public final class MultiblockRecipeCategory implements IRecipeCategory<MachineRe
                 // 流体/化学品进储罐内部，而不是另开一个槽位。
                 var slot = builder.addOutputSlot(TANK_X + 1, TANK_Y + 1 + fluidOutput * TANK_INNER_HEIGHT);
                 MachineRecipeCategory.addProduct(slot, product);
-                if (product instanceof MachineOutput.FluidProduct fluid) {
+                if (product instanceof MachineProduct.FluidProduct fluid) {
                     slot.setFluidRenderer(Math.max(1L, fluid.amount()), false, TANK_INNER_WIDTH, TANK_INNER_HEIGHT,
                             mezz.jei.api.gui.drawable.TilingDirection.UP_RIGHT);
                 }

@@ -281,13 +281,24 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
         return this.controllerPos;
     }
 
+    /**
+     * 已链接且已加载的控制器；没有则返回 {@code null}。
+     */
+    @Nullable
+    public MultiblockControllerBlockEntity linkedController() {
+        if (this.level == null || this.controllerPos == null) {
+            return null;
+        }
+        return this.level.getBlockEntity(this.controllerPos) instanceof MultiblockControllerBlockEntity controller
+                ? controller : null;
+    }
+
     @Override
     public void linkController(BlockPos controllerPos) {
         if (this.controllerPos != null && !this.controllerPos.equals(controllerPos)) {
             return;
         }
         this.controllerPos = controllerPos.immutable();
-        this.updateFormedAppearance(true);
         this.setChanged();
     }
 
@@ -295,7 +306,7 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
     public void unlinkController(BlockPos controllerPos) {
         if (controllerPos.equals(this.controllerPos)) {
             this.controllerPos = null;
-            this.updateFormedAppearance(false);
+            this.applyFormedCasing(null);
             this.setChanged();
         }
     }
@@ -317,25 +328,34 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
     }
 
     /**
-     * 结构成型时把仓室外壳切换成控制器等级的外壳贴图；水泵仓同时把覆盖层转到上方。
+     * 成型外观：仓室换上「它替换掉的那个方块」的外壳，与格雷一致。
+     *
+     * <p>{@code casingBlock} 为 {@code null} 表示断开控制器，恢复仓室自己的外壳。
+     * 外壳的模型由 {@link MultiblockCasings} 表决定，方块状态里直接引用该方块的模型，
+     * 所以 CTM / 动画等特性都跟着外壳方块走。</p>
      */
-    private void updateFormedAppearance(boolean formed) {
-        if (this.level == null || this.level.isClientSide) {
+    public void applyFormedCasing(@Nullable net.minecraft.resources.ResourceLocation casingBlock) {
+        if (this.level == null || this.level.isClientSide || this.isRemoved()) {
             return;
         }
-        BlockState state = this.getBlockState();
+        // 必须读世界里的真实状态：仓室被拆掉的这一 tick，方块实体缓存的 BlockState 还是旧的，
+        // 直接拿它 setBlock 会把仓室「复活」（表现为拆了又出现，要反复拆几次）。
+        BlockState state = this.level.getBlockState(this.worldPosition);
+        if (!(state.getBlock() instanceof MultiblockPartBlock)) {
+            return;
+        }
         if (!state.hasProperty(MultiblockPartBlock.FORMED)) {
             return;
         }
-        if (this.partType == MultiblockPartType.PUMP_HATCH) {
-            if (formed && state.getValue(MultiblockPartBlock.FACING) != Direction.UP) {
+        if (this.partType.hasOwnAppearance()) {
+            // 专属仓室（焦炉仓、水泵仓）有自己的模型，不参与外壳替换；水泵仓额外要把覆盖层转到上方。
+            if (this.partType == MultiblockPartType.PUMP_HATCH && casingBlock != null
+                    && state.getValue(MultiblockPartBlock.FACING) != Direction.UP) {
                 this.level.setBlock(this.worldPosition,
                         state.setValue(MultiblockPartBlock.FACING, Direction.UP),
                         net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
+                state = this.level.getBlockState(this.worldPosition);
             }
-            return;
-        }
-        if (!formed) {
             if (state.getValue(MultiblockPartBlock.FORMED) || state.getValue(MultiblockPartBlock.CASING) != 0) {
                 this.level.setBlock(this.worldPosition,
                         state.setValue(MultiblockPartBlock.FORMED, false)
@@ -344,17 +364,14 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
             }
             return;
         }
-        if (this.controllerPos == null
-                || !(this.level.getBlockEntity(this.controllerPos) instanceof MultiblockControllerBlockEntity controller)
-                || controller.definition().noVoltage()) {
-            return;
-        }
-        int casing = MultiblockPartBlock.casingIndex(controller.level());
-        if (state.getValue(MultiblockPartBlock.FORMED) && state.getValue(MultiblockPartBlock.CASING) == casing) {
+        int casing = MultiblockCasings.index(casingBlock);
+        boolean formed = casing > 0;
+        if (state.getValue(MultiblockPartBlock.FORMED) == formed
+                && state.getValue(MultiblockPartBlock.CASING) == casing) {
             return;
         }
         this.level.setBlock(this.worldPosition,
-                state.setValue(MultiblockPartBlock.FORMED, true)
+                state.setValue(MultiblockPartBlock.FORMED, formed)
                         .setValue(MultiblockPartBlock.CASING, casing),
                 net.minecraft.world.level.block.Block.UPDATE_CLIENTS);
     }

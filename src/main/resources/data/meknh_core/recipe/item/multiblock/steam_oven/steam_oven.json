@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "BBB",
+    "BSB",
+    "BBB"
+  ],
+  "key": {
+    "B": {"item": "meknh_core:bronze_brick_casing"},
+    "S": {"item": "meknh_core:lp_steam_electric_stove"}
+  },
+  "result": {
+    "id": "meknh_core:steam_oven",
+    "count": 1
+  }
+}

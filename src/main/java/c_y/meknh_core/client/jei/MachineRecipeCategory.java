@@ -3,13 +3,13 @@ package c_y.meknh_core.client.jei;
 import c_y.meknh_core.MekNHCore;
 import c_y.meknh_core.api.machine.MachineDefinition;
 import c_y.meknh_core.api.machine.MachineRegistration;
+import c_y.meknh_core.api.recipe.MachineIngredient;
+import c_y.meknh_core.api.recipe.MachineProduct;
+import c_y.meknh_core.api.recipe.MachineRecipe;
 import c_y.meknh_core.common.data.voltage.VoltageTier;
 import c_y.meknh_core.common.gui.layout.MachineGuiTextures;
 import c_y.meknh_core.common.gui.layout.SteamGuiLayout;
 import c_y.meknh_core.common.gui.render.GuiDraw;
-import c_y.meknh_core.common.recipe.MachineIngredient;
-import c_y.meknh_core.common.recipe.MachineOutput;
-import c_y.meknh_core.common.recipe.MachineRecipe;
 import c_y.meknh_core.decor.description.MachineNames;
 import java.math.BigDecimal;
 import java.util.Locale;
@@ -109,7 +109,7 @@ public final class MachineRecipeCategory implements IRecipeCategory<MachineRecip
         int outputs = this.definition.itemOutputSlots();
         int index = 0;
         for (MachineIngredient ingredient : recipe.inputs()) {
-            if (ingredient instanceof MachineIngredient.Item) {
+            if (ingredient instanceof MachineIngredient.Item || ingredient instanceof MachineIngredient.Tag) {
                 int x = SteamGuiLayout.inputX(inputs, outputs, Math.min(index, Math.max(0, inputs - 1)));
                 var slot = builder.addInputSlot(x + 1, SLOT_BG_Y + 1);
                 MachineRecipeCategory.addIngredient(slot, ingredient);
@@ -124,8 +124,8 @@ public final class MachineRecipeCategory implements IRecipeCategory<MachineRecip
             }
         }
         index = 0;
-        for (MachineOutput.Product product : recipe.outputs()) {
-            if (product instanceof MachineOutput.ItemProduct) {
+        for (MachineProduct product : recipe.outputs()) {
+            if (product instanceof MachineProduct.ItemProduct) {
                 int x = SteamGuiLayout.outputX(inputs, outputs, Math.min(index, Math.max(0, outputs - 1)));
                 var slot = builder.addOutputSlot(x + 1, SLOT_BG_Y + 1);
                 MachineRecipeCategory.addProduct(slot, product);
@@ -133,7 +133,7 @@ public final class MachineRecipeCategory implements IRecipeCategory<MachineRecip
             } else if (this.hasTank) {
                 var slot = builder.addOutputSlot(this.tankX(inputs, outputs) + 1, TANK_Y + 1);
                 MachineRecipeCategory.addProduct(slot, product);
-                if (product instanceof MachineOutput.FluidProduct fluid) {
+                if (product instanceof MachineProduct.FluidProduct fluid) {
                     slot.setFluidRenderer(Math.max(1L, fluid.amount()), false, TANK_INNER_WIDTH,
                             TANK_INNER_HEIGHT, mezz.jei.api.gui.drawable.TilingDirection.UP_RIGHT);
                 }
@@ -179,6 +179,18 @@ public final class MachineRecipeCategory implements IRecipeCategory<MachineRecip
                 }
             }
             slot.addIngredients(net.minecraft.world.item.crafting.Ingredient.of(stacks));
+        } else if (ingredient instanceof MachineIngredient.Tag tag) {
+            // 标签输入：把标签成员整组显示成一个 JEI 原料格
+            net.minecraft.core.HolderSet.Named<net.minecraft.world.item.Item> holders =
+                    net.minecraft.core.registries.BuiltInRegistries.ITEM.getTag(tag.tagKey()).orElse(null);
+            if (holders != null) {
+                net.minecraft.world.item.ItemStack[] stacks = holders.stream()
+                        .map(holder -> new ItemStack(holder.value(), tag.count()))
+                        .toArray(net.minecraft.world.item.ItemStack[]::new);
+                if (stacks.length > 0) {
+                    slot.addIngredients(net.minecraft.world.item.crafting.Ingredient.of(stacks));
+                }
+            }
         } else if (ingredient instanceof MachineIngredient.Fluid fluid) {
             net.minecraft.world.level.material.Fluid value = net.minecraft.core.registries.BuiltInRegistries.FLUID
                     .get(ResourceLocation.tryParse(fluid.fluid()));
@@ -195,8 +207,8 @@ public final class MachineRecipeCategory implements IRecipeCategory<MachineRecip
         }
     }
 
-    static void addProduct(mezz.jei.api.gui.builder.IRecipeSlotBuilder slot, MachineOutput.Product product) {
-        if (product instanceof MachineOutput.ItemProduct item) {
+    static void addProduct(mezz.jei.api.gui.builder.IRecipeSlotBuilder slot, MachineProduct product) {
+        if (product instanceof MachineProduct.ItemProduct item) {
             net.minecraft.world.item.Item value = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(item.id());
             if (value != null) {
                 slot.addItemStack(new ItemStack(value, item.count()));
@@ -205,13 +217,13 @@ public final class MachineRecipeCategory implements IRecipeCategory<MachineRecip
                 slot.addRichTooltipCallback((view, tooltip) -> tooltip.add(Component.literal(
                         Math.round(item.chance() * 100.0D) + "%")));
             }
-        } else if (product instanceof MachineOutput.FluidProduct fluid) {
+        } else if (product instanceof MachineProduct.FluidProduct fluid) {
             net.minecraft.world.level.material.Fluid value = net.minecraft.core.registries.BuiltInRegistries.FLUID
                     .get(ResourceLocation.tryParse(fluid.fluid()));
             if (value != null) {
                 slot.addFluidStack(value, fluid.amount());
             }
-        } else if (product instanceof MachineOutput.GasProduct gas) {
+        } else if (product instanceof MachineProduct.GasProduct gas) {
             mekanism.api.chemical.Chemical chemical = mekanism.api.MekanismAPI.CHEMICAL_REGISTRY
                     .get(ResourceLocation.tryParse(gas.gas()));
             if (chemical != null) {
