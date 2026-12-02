@@ -587,14 +587,28 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
             if (state.getBlock() instanceof c_y.meknh_core.common.casing.FireboxCasingBlock) {
                 c_y.meknh_core.common.casing.FireboxCasingBlock.setActive(world, pos, active);
             }
-            // 蒸汽输入仓：运行时切到自发光覆盖层（和燃烧室点火同一个开关）。
+            // 仓室占的是会“点火”的外壳（燃烧室）：跟着控制器一起切发光外观，
+            // 否则旁边的燃烧室在烧、仓室那一格还是冷的。
             if (state.getBlock() instanceof MultiblockPartBlock partBlock
-                    && partBlock.partType() == MultiblockPartType.STEAM_INPUT
                     && state.hasProperty(MultiblockPartBlock.ACTIVE)
+                    && (partBlock.partType() == MultiblockPartType.STEAM_INPUT
+                        || ignitableCasing(state))
                     && state.getValue(MultiblockPartBlock.ACTIVE) != active) {
                 world.setBlock(pos, state.setValue(MultiblockPartBlock.ACTIVE, active), Block.UPDATE_ALL);
             }
         }
+    }
+
+    /**
+     * 该仓室当前替换的外壳是否带运行时发光层（例如燃烧室）。
+     */
+    private static boolean ignitableCasing(BlockState state) {
+        if (!(state.getBlock() instanceof MultiblockPartBlock)
+                || !state.hasProperty(MultiblockPartBlock.CASING)) {
+            return false;
+        }
+        MultiblockCasings.Casing casing = MultiblockCasings.byIndex(state.getValue(MultiblockPartBlock.CASING));
+        return casing != null && casing.hasEmissive();
     }
 
     // ------------------------------------------------------------------

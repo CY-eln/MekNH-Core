@@ -1,0 +1,7 @@
+{
+  "type": "meknh_core:machine",
+  "id": "meknh_core:steam_alloy_smelter",
+  "level": "ULV",
+  "energy": 0.25,
+  "vanilla": "meknh_core:alloy_smelter"
+}

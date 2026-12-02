@@ -143,8 +143,16 @@ public final class MachineModelResources {
             // 成型：每种可替换外壳一个模型。CTM 模型必须是「根模型」，不能塞进 multipart 子项，
             // 所以外壳与覆盖层合并进同一个模型文件，blockstate 用 variants 选模型。
             for (int casing = 1; casing <= c_y.meknh_core.api.multiblock.MultiblockCasings.all().size(); casing++) {
+                c_y.meknh_core.api.multiblock.MultiblockCasings.Casing entry =
+                        c_y.meknh_core.api.multiblock.MultiblockCasings.all().get(casing - 1);
                 put(resources, "models/block/multiblock/part/" + path + "_casing_" + casing + ".json",
-                        partCombinedModel(c_y.meknh_core.api.multiblock.MultiblockCasings.all().get(casing - 1), visual));
+                        partCombinedModel(entry, visual, false));
+                if (entry.hasEmissive()) {
+                    // 会“点火”的外壳（燃烧室）：仓室占位后也要有同一层火焰，否则旁边的燃烧室在烧、
+                    // 仓室那格是冷的。
+                    put(resources, "models/block/multiblock/part/" + path + "_casing_" + casing + "_active.json",
+                            partCombinedModel(entry, visual, true));
+                }
             }
             put(resources, "blockstates/" + path + ".json", partBlockstate(path));
             put(resources, "models/block/multiblock/part/" + path + "_item.json",
@@ -251,10 +259,14 @@ public final class MachineModelResources {
             for (int formed = 0; formed < 2; formed++) {
                 for (int casing = 0; casing <= 7; casing++) {
                     boolean replace = formed == 1 && casing >= 1 && casing <= casingCount;
+                    boolean ignitable = replace
+                            && c_y.meknh_core.api.multiblock.MultiblockCasings.all().get(casing - 1).hasEmissive();
                     for (int active = 0; active < 2; active++) {
                         JsonObject apply = new JsonObject();
-                        // active 只是给「运行时发光」用的方块状态，不换模型。
-                        apply.addProperty("model", replace ? base + "_casing_" + casing : base + "_plain");
+                        // 带点火外观的外壳（燃烧室）才按 active 换模型，其它仓室 active 只影响发光等级。
+                        apply.addProperty("model", replace
+                                ? base + "_casing_" + casing + (active == 1 && ignitable ? "_active" : "")
+                                : base + "_plain");
                         if (rotations[index][0] != 0) {
                             apply.addProperty("x", rotations[index][0]);
                         }
@@ -276,6 +288,16 @@ public final class MachineModelResources {
      */
     private static JsonObject partCombinedModel(c_y.meknh_core.api.multiblock.MultiblockCasings.Casing casing,
                                                 PartVisual visual) {
+        return partCombinedModel(casing, visual, false);
+    }
+
+    /**
+     * 仓室外观模型：外壳 cube + 正面覆盖层，烘在同一个模型里（CTM 需要根模型）。
+     *
+     * @param active 是否附带外壳的“点火”自发光层（只有燃烧室这类带 emissive 的外壳才有）
+     */
+    private static JsonObject partCombinedModel(c_y.meknh_core.api.multiblock.MultiblockCasings.Casing casing,
+                                                PartVisual visual, boolean active) {
         JsonObject textures = new JsonObject();
         boolean single = casing.singleTexture();
         textures.addProperty("particle", casing.side().toString());
@@ -286,7 +308,11 @@ public final class MachineModelResources {
             textures.addProperty("top", casing.top().toString());
             textures.addProperty("bottom", casing.bottom().toString());
         }
-        return combinedPartModel(textures, single, casing.ctm(), visual);
+        if (active && casing.emissive() != null) {
+            textures.addProperty("casing_emissive", casing.emissive().toString());
+        }
+        return combinedPartModel(textures, single, casing.ctm(), visual,
+                active && casing.emissive() != null);
     }
 
     private static JsonObject partCombinedModel(String casing, boolean singleTexture, boolean ctm, PartVisual visual) {
@@ -305,6 +331,14 @@ public final class MachineModelResources {
 
     private static JsonObject combinedPartModel(JsonObject textures, boolean singleTexture, boolean ctm,
                                                 PartVisual visual) {
+        return combinedPartModel(textures, singleTexture, ctm, visual, false);
+    }
+
+    /**
+     * @param casingEmissive 是否在外壳上再烘一层自发光覆盖层（燃烧室点火时的火焰）
+     */
+    private static JsonObject combinedPartModel(JsonObject textures, boolean singleTexture, boolean ctm,
+                                                PartVisual visual, boolean casingEmissive) {
         JsonObject model = new JsonObject();
         if (ctm) {
             model.addProperty("loader", "ctm:ctm");
@@ -324,6 +358,10 @@ public final class MachineModelResources {
         model.add("textures", textures);
         JsonArray elements = new JsonArray();
         elements.add(singleTexture ? cubeAll() : cube());
+        if (casingEmissive) {
+            // 与 bronze_firebox_casing_active 一致：四面各加一层自发光火焰，不遮挡正面功能覆盖层。
+            elements.add(bloomShell("#casing_emissive"));
+        }
         if (visual.tint() != null) {
             elements.add(overlayPlane("#overlay_tint", -0.01D, false, 2));
         } else if (visual.pipe()) {
@@ -335,6 +373,30 @@ public final class MachineModelResources {
         }
         model.add("elements", elements);
         return model;
+    }
+
+    /**
+     * 外壳四周的自发光薄壳（比外壳大 0.01，避免与外壳面重合闪烁）。
+     */
+    private static JsonObject bloomShell(String texture) {
+        JsonObject element = new JsonObject();
+        element.add("from", array(-0.01, 0.0, -0.01));
+        element.add("to", array(16.01, 16.0, 16.01));
+        element.addProperty("shade", false);
+        JsonObject data = new JsonObject();
+        data.addProperty("block_light", 15);
+        data.addProperty("sky_light", 15);
+        element.add("neoforge_data", data);
+        JsonObject faces = new JsonObject();
+        for (String direction : new String[] {"north", "south", "west", "east"}) {
+            JsonObject face = new JsonObject();
+            face.add("uv", array(0.0, 0.0, 16.0, 16.0));
+            face.addProperty("texture", texture);
+            face.addProperty("cullface", direction);
+            faces.add(direction, face);
+        }
+        element.add("faces", faces);
+        return element;
     }
 
     /**

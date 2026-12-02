@@ -18,14 +18,17 @@ public final class MultiblockCasings {
     /**
      * 一个可替换外壳的贴图信息。
      *
-     * @param block 被替换掉的方块（用于查表与 CTM 判定）
-     * @param side  侧面贴图
-     * @param top   顶面贴图（{@code null} = 与侧面相同）
-     * @param bottom 底面贴图（{@code null} = 与侧面相同）
-     * @param ctm   这张贴图是否带 CTM 元数据（需要模型加载器配合）
+     * @param block    被替换掉的方块（用于查表与 CTM 判定）
+     * @param side     侧面贴图
+     * @param top      顶面贴图（{@code null} = 与侧面相同）
+     * @param bottom   底面贴图（{@code null} = 与侧面相同）
+     * @param ctm      这张贴图是否带 CTM 元数据（需要模型加载器配合）
+     * @param emissive 运行时的自发光覆盖层（例如燃烧室的火焰 bloom）；
+     *                 {@code null} = 这个外壳没有“点火”外观，仓室用它时不会跟着变亮
      */
     public record Casing(ResourceLocation block, ResourceLocation side,
-                         @Nullable ResourceLocation top, @Nullable ResourceLocation bottom, boolean ctm) {
+                         @Nullable ResourceLocation top, @Nullable ResourceLocation bottom, boolean ctm,
+                         @Nullable ResourceLocation emissive) {
 
         /**
          * 是否是单一贴图（六面相同）。
@@ -33,24 +36,32 @@ public final class MultiblockCasings {
         public boolean singleTexture() {
             return this.top == null && this.bottom == null;
         }
+
+        /**
+         * 这个外壳被仓室占用后，运行时是否有一层跟着控制器点火的发光贴图。
+         */
+        public boolean hasEmissive() {
+            return this.emissive != null;
+        }
     }
 
     private static final List<Casing> CASINGS = List.of(
             new Casing(rl("steam_machine_casing"), rl("block/casings/solid/steam_machine_casing"),
-                    null, null, true),
+                    null, null, true, null),
             new Casing(rl("bronze_firebox_casing"), rl("block/casings/firebox/bronze_firebox_casing"),
                     rl("block/casings/solid/steam_machine_casing"),
-                    rl("block/casings/solid/steam_machine_casing"), true),
-            new Casing(rl("coke_oven_bricks"), rl("block/casings/solid/machine_coke_bricks"), null, null, false),
+                    rl("block/casings/solid/steam_machine_casing"), true,
+                    rl("block/casings/firebox/bronze_firebox_casing_bloom")),
+            new Casing(rl("coke_oven_bricks"), rl("block/casings/solid/machine_coke_bricks"), null, null, false, null),
             new Casing(rl("primitive_blast_furnace_bricks"), rl("block/casings/solid/machine_primitive_bricks"),
-                    null, null, false),
+                    null, null, false, null),
             new Casing(rl("treated_wood_frame"), rl("block/material_sets/treated_wood/frame_gt"),
-                    null, null, false),
+                    null, null, false, null),
             new Casing(rl("pump_deck"), rl("block/casings/pump_deck/side"),
-                    rl("block/casings/pump_deck/top"), rl("block/casings/pump_deck/bottom"), false),
+                    rl("block/casings/pump_deck/top"), rl("block/casings/pump_deck/bottom"), false, null),
             new Casing(rl("bronze_brick_casing"), rl("block/casings/steam/bricked_bronze/side"),
                     rl("block/casings/steam/bricked_bronze/top"),
-                    rl("block/casings/steam/bricked_bronze/bottom"), false)
+                    rl("block/casings/steam/bricked_bronze/bottom"), false, null)
     );
 
     private MultiblockCasings() {

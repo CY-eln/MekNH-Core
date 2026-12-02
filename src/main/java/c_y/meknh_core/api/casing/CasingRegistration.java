@@ -54,19 +54,46 @@ public final class CasingRegistration {
                     .requiresCorrectToolForDrops()
                     .sound(SoundType.METAL)));
 
-    /** 青铜机器外壳（对应 GT 的 bronze_machine_casing）。 */
-    /** 鐓ч搧鐮栧澹佸璧达紙瀵瑰簲 GT 鐨?wrought_iron_brick_casing锛夈€?*/
+    /** 青铜齿轮箱（对应 GT 的 {@code gtceu:bronze_gearbox}）。 */
+    public static final DeferredBlock<Block> BRONZE_GEARBOX = BLOCKS.register("bronze_gearbox",
+            () -> new Block(BlockBehaviour.Properties.of()
+                    .strength(5.0F, 6.0F)
+                    .requiresCorrectToolForDrops()
+                    .sound(SoundType.METAL)));
+
+    /** 锻铁砖壁外壳（对应 GT 的 {@code gtceu:wrought_iron_brick_casing}）。 */
     public static final DeferredBlock<Block> WROUGHT_IRON_BRICK_CASING = BLOCKS.register("wrought_iron_brick_casing",
             () -> new Block(BlockBehaviour.Properties.of()
                     .strength(5.0F, 6.0F)
                     .requiresCorrectToolForDrops()
                     .sound(SoundType.METAL)));
 
+    /** 青铜机器外壳（对应 GT 的 {@code gtceu:bronze_machine_casing}）。 */
     public static final DeferredBlock<Block> BRONZE_MACHINE_CASING = BLOCKS.register("bronze_machine_casing",
             () -> new Block(BlockBehaviour.Properties.of()
                     .strength(5.0F, 6.0F)
                     .requiresCorrectToolForDrops()
                     .sound(SoundType.METAL)));
+
+    /** 青铜管道外壳（对应 GT 的 {@code gtceu:bronze_pipe_casing}）。 */
+    public static final DeferredBlock<Block> BRONZE_PIPE_CASING = BLOCKS.register("bronze_pipe_casing",
+            () -> new Block(BlockBehaviour.Properties.of()
+                    .strength(5.0F, 6.0F)
+                    .requiresCorrectToolForDrops()
+                    .sound(SoundType.METAL)));
+
+    /**
+     * 青铜框架（对应 GT 的 {@code gtceu:bronze_frame}）。
+     *
+     * <p>名字以 {@code _frame} 结尾，会由 {@code FrameBlockMixin} 自动补上框架碰撞箱与攀爬能力，
+     * 不需要在这里单独注册行为。</p>
+     */
+    public static final DeferredBlock<Block> BRONZE_FRAME = BLOCKS.register("bronze_frame",
+            () -> new Block(BlockBehaviour.Properties.of()
+                    .strength(4.0F, 6.0F)
+                    .requiresCorrectToolForDrops()
+                    .sound(SoundType.METAL)
+                    .noOcclusion()));
 
     public static final DeferredItem<BlockItem> STEAM_MACHINE_CASING_ITEM =
             ITEMS.registerItem("steam_machine_casing",
@@ -88,6 +115,18 @@ public final class CasingRegistration {
     public static final DeferredItem<BlockItem> BRONZE_MACHINE_CASING_ITEM =
             ITEMS.registerItem("bronze_machine_casing",
                     properties -> new BlockItem(BRONZE_MACHINE_CASING.get(), properties));
+
+    public static final DeferredItem<BlockItem> BRONZE_PIPE_CASING_ITEM =
+            ITEMS.registerItem("bronze_pipe_casing",
+                    properties -> new BlockItem(BRONZE_PIPE_CASING.get(), properties));
+
+    public static final DeferredItem<BlockItem> BRONZE_FRAME_ITEM =
+            ITEMS.registerItem("bronze_frame",
+                    properties -> new BlockItem(BRONZE_FRAME.get(), properties));
+
+    public static final DeferredItem<BlockItem> BRONZE_GEARBOX_ITEM =
+            ITEMS.registerItem("bronze_gearbox",
+                    properties -> new BlockItem(BRONZE_GEARBOX.get(), properties));
 
     public static final ResourceLocation PRIMITIVE_PUMP_ID = MekNHCore.rl("primitive_pump");
 
@@ -134,6 +173,9 @@ public final class CasingRegistration {
             event.accept(STEAM_MACHINE_CASING_ITEM.get());
             event.accept(BRONZE_BRICK_CASING_ITEM.get());
             event.accept(BRONZE_MACHINE_CASING_ITEM.get());
+            event.accept(BRONZE_PIPE_CASING_ITEM.get());
+            event.accept(BRONZE_FRAME_ITEM.get());
+            event.accept(BRONZE_GEARBOX_ITEM.get());
             event.accept(WROUGHT_IRON_BRICK_CASING_ITEM.get());
             event.accept(BRONZE_FIREBOX_CASING_ITEM.get());
             event.accept(PRIMITIVE_PUMP_ITEM.get());

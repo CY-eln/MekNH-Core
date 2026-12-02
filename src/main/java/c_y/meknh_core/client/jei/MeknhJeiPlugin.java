@@ -160,6 +160,14 @@ public final class MeknhJeiPlugin implements IModPlugin {
             registration.addRecipeCategories(category);
         }
         for (var definition : c_y.meknh_core.api.multiblock.MultiblockRegistration.definitions()) {
+            // 借用某台单方块机器的配方族（"vanilla": 机器 ID）时，本质上就是同一种机器：
+            // 不再单开一页，直接把控制器加进那台机器的「可用机器」列表。
+            RecipeType<MachineRecipe> borrowed = manager == null ? null
+                    : borrowedMachineCategory(manager, definition.id());
+            if (borrowed != null) {
+                MERGED_TYPES.put(definition.id(), borrowed);
+                continue;
+            }
             if (manager != null && isVanillaOnly(manager, definition.id())) {
                 MERGED_TYPES.put(definition.id(), RecipeTypes.SMELTING);
                 continue;
@@ -173,9 +181,37 @@ public final class MeknhJeiPlugin implements IModPlugin {
     }
 
     /**
-     * 这台机器/多方块的所有配方是否都来自原版（目前只有 {@code minecraft:smelting} 会被转换）。
+     * 该多方块是否整族借用了某台单方块机器的配方；是则返回那台机器已注册的 JEI 分类。
      *
-     * <p>是则不给它单开 JEI 页面：否则页面内容与原版熔炉页完全重复。</p>
+     * <p>要求它的全部配方都是 {@code "vanilla": <同一台机器>} 的模板——只要有一条自己的配方，
+     * 就说明它有自己的内容，仍然单开一页。</p>
+     */
+    @Nullable
+    private static RecipeType<MachineRecipe> borrowedMachineCategory(RecipeManager manager, ResourceLocation id) {
+        List<RecipeHolder<MachineRecipe>> recipes = MachineRecipeLookup.allFor(manager, id);
+        if (recipes.isEmpty()) {
+            return null;
+        }
+        ResourceLocation family = null;
+        for (RecipeHolder<MachineRecipe> holder : recipes) {
+            ResourceLocation borrowed = holder.value().borrowedFamily();
+            if (borrowed == null) {
+                return null;
+            }
+            if (family == null) {
+                family = borrowed;
+            } else if (!family.equals(borrowed)) {
+                return null;
+            }
+        }
+        return family == null ? null : MACHINE_TYPES.get(family);
+    }
+
+    /**
+     * 这台机器/多方块的所有配方是否都转发到原版熔炉（{@code "vanilla": "minecraft:smelting"}）。
+     *
+     * <p>是则不给它单开 JEI 页面：否则页面内容与原版熔炉页完全重复。借用别的机器配方族
+     * （例如蒸汽合金炉借 {@code alloy_smelter}）不算，那些并进目标机器的页面。</p>
      */
     private static boolean isVanillaOnly(RecipeManager manager, ResourceLocation id) {
         List<RecipeHolder<MachineRecipe>> recipes = MachineRecipeLookup.allFor(manager, id);
@@ -183,7 +219,7 @@ public final class MeknhJeiPlugin implements IModPlugin {
             return false;
         }
         for (RecipeHolder<MachineRecipe> holder : recipes) {
-            if (holder.value().vanilla() == null) {
+            if (!holder.value().isVanillaSmelting()) {
                 return false;
             }
         }
@@ -198,15 +234,16 @@ public final class MeknhJeiPlugin implements IModPlugin {
             return;
         }
         RecipeManager manager = minecraft.level.getRecipeManager();
-        // 走查找器的索引而不是 getAllRecipesFor：这样 "auto": true 展开出来的配方也能显示。
+        // 走查找器的索引而不是 getAllRecipesFor：这样 "auto": true 展开出来的配方、
+        // 以及借用别的配方族（"vanilla": 机器 ID）的机器都能显示。
         for (MachineRecipeCategory category : this.machineCategories) {
-            List<MachineRecipe> recipes = MachineRecipeLookup.allFor(manager, category.definition().id()).stream()
+            List<MachineRecipe> recipes = MachineRecipeLookup.effectiveFor(manager, category.definition().id()).stream()
                     .map(RecipeHolder::value)
                     .toList();
             registration.addRecipes(category.getRecipeType(), recipes);
         }
         for (MultiblockRecipeCategory category : this.multiblockCategories) {
-            List<MachineRecipe> recipes = MachineRecipeLookup.allFor(manager, category.definition().id()).stream()
+            List<MachineRecipe> recipes = MachineRecipeLookup.effectiveFor(manager, category.definition().id()).stream()
                     .map(RecipeHolder::value)
                     .toList();
             registration.addRecipes(category.getRecipeType(), recipes);

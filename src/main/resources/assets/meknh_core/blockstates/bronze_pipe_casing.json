@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "meknh_core:block/casings/pipe/bronze_pipe_casing"
+    }
+  }
+}

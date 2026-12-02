@@ -12,7 +12,9 @@ import java.util.Set;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import org.jetbrains.annotations.Nullable;
@@ -57,17 +59,29 @@ public final class MultiblockStructure {
      * @param failedPos 第一个不满足的位置
      * @param expected  该位置要求的方块描述
      * @param actual    该位置实际的方块 ID
+     * @param note      自定义失败说明（例如数量下限不足），优先于上面三项拼出来的文本
      */
     public record MatchResult(boolean formed, List<MultiblockPart> parts,
                               @Nullable BlockPos failedPos, @Nullable String expected,
-                              @Nullable String actual) {
+                              @Nullable String actual, @Nullable String note) {
 
         public static MatchResult success(List<MultiblockPart> parts) {
-            return new MatchResult(true, List.copyOf(parts), null, null, null);
+            return new MatchResult(true, List.copyOf(parts), null, null, null, null);
         }
 
         public static MatchResult failure(BlockPos pos, String expected, String actual) {
-            return new MatchResult(false, List.of(), pos, expected, actual);
+            return new MatchResult(false, List.of(), pos, expected, actual, null);
+        }
+
+        /**
+         * 数量下限（{@code 最少} 字段）不满足时的失败结果。
+         *
+         * @param expected 下限描述，例如 {@code 至少 6 个 meknh_core:steam_machine_casing}
+         * @param found    结构里实际找到的数量
+         */
+        public static MatchResult shortage(String expected, int found) {
+            return new MatchResult(false, List.of(), null, expected, String.valueOf(found),
+                    "结构中" + expected + "，实际只有 " + found + " 个");
         }
 
         /**
@@ -77,11 +91,40 @@ public final class MultiblockStructure {
             if (this.formed) {
                 return "结构完整";
             }
+            if (this.note != null) {
+                return this.note;
+            }
             if (this.failedPos == null) {
                 return "结构不完整";
             }
             return "位置 " + this.failedPos.toShortString() + " 需要 " + this.expected
                     + "，实际是 " + this.actual;
+        }
+    }
+
+    /**
+     * 结构对某个方块或方块标签的数量下限。
+     *
+     * <p>来自 JSON 的 {@code 最少} 字段里「方块 ID / {@code #标签}」形式的条目：
+     * 成型时统计结构范围内实际放了多少个，少于要求就不成型，方便做
+     * 「外壳什么方块都行，但必须至少用 N 个指定方块」这类设计。</p>
+     *
+     * @param id    方块 ID（标签写法时为 {@code null}）
+     * @param tag   方块标签（方块 ID 写法时为 {@code null}）
+     * @param count 至少需要多少个
+     */
+    private record BlockMinimum(@Nullable ResourceLocation id, @Nullable TagKey<Block> tag, int count) {
+
+        boolean test(Block block) {
+            if (this.tag != null) {
+                return block.builtInRegistryHolder().is(this.tag);
+            }
+            return this.id != null && BuiltInRegistries.BLOCK.getKey(block).equals(this.id);
+        }
+
+        String describe() {
+            String target = this.tag != null ? "#" + this.tag.location() : String.valueOf(this.id);
+            return "至少 " + this.count + " 个 " + target;
         }
     }
 
@@ -93,12 +136,14 @@ public final class MultiblockStructure {
     private final Set<ResourceLocation> globalHatchBlocks;
     private final Map<Character, Set<MultiblockPartType>> symbolHatchTypes;
     private final Map<Character, Set<ResourceLocation>> symbolHatchBlocks;
+    private final List<BlockMinimum> blockMinimums;
 
     private MultiblockStructure(List<Cell> cells, int sizeX, int sizeY, int sizeZ,
                                 Set<MultiblockPartType> globalHatchTypes,
                                 Set<ResourceLocation> globalHatchBlocks,
                                 Map<Character, Set<MultiblockPartType>> symbolHatchTypes,
-                                Map<Character, Set<ResourceLocation>> symbolHatchBlocks) {
+                                Map<Character, Set<ResourceLocation>> symbolHatchBlocks,
+                                List<BlockMinimum> blockMinimums) {
         this.cells = List.copyOf(cells);
         this.sizeX = sizeX;
         this.sizeY = sizeY;
@@ -107,6 +152,7 @@ public final class MultiblockStructure {
         this.globalHatchBlocks = Set.copyOf(globalHatchBlocks);
         this.symbolHatchTypes = copySymbolMap(symbolHatchTypes);
         this.symbolHatchBlocks = copySymbolMap(symbolHatchBlocks);
+        this.blockMinimums = List.copyOf(blockMinimums);
     }
 
     private static <T> Map<Character, Set<T>> copySymbolMap(Map<Character, Set<T>> source) {
@@ -139,6 +185,13 @@ public final class MultiblockStructure {
      */
     public int volume() {
         return this.cells.size();
+    }
+
+    /**
+     * 结构对具体方块/标签的数量下限（可读描述，用于预览与诊断）。
+     */
+    public List<String> minimums() {
+        return this.blockMinimums.stream().map(BlockMinimum::describe).toList();
     }
 
     /**
@@ -175,7 +228,7 @@ public final class MultiblockStructure {
         int sizeY = maxY + 1;
         int sizeZ = maxZ + 1;
         return new MultiblockStructure(cells, sizeX, sizeY, sizeZ,
-                Set.of(), Set.of(), Map.of(), Map.of());
+                Set.of(), Set.of(), Map.of(), Map.of(), List.of());
     }
 
     /**
@@ -284,9 +337,88 @@ public final class MultiblockStructure {
             relative.add(new Cell(cell.dx() - controllerX, cell.dy() - controllerY,
                     controllerZ - cell.dz(), cell.symbol(), cell.matcher()));
         }
+        List<BlockMinimum> blockMinimums = parseMinimums(id, json, cells);
         return new MultiblockStructure(relative, sizeX, sizeY, sizeZ,
                 hatchFilter.globalTypes(), hatchFilter.globalBlocks(),
-                symbolHatchTypes, symbolHatchBlocks);
+                symbolHatchTypes, symbolHatchBlocks, blockMinimums);
+    }
+
+    /**
+     * 解析 {@code 最少} 字段（也接受英文键 {@code minimums}）。
+     *
+     * <p>两种键：</p>
+     * <ul>
+     *     <li>单字符键（结构里出现过的符号）：要求图案里该符号至少有 N 格；
+     *     这是定义本身写错了，所以在加载时直接报错；</li>
+     *     <li>方块 ID 或 {@code #标签}：成型时统计结构范围内实际放了多少个，
+     *     少于 N 个就不算成型。</li>
+     * </ul>
+     *
+     * <pre>{@code
+     * "最少": {
+     *   "B": 24,                                 // 图案里 B 至少 24 格（加载时校验）
+     *   "#c:stones": 16,                         // 成型时结构里至少 16 个任意石头
+     *   "meknh_core:steam_machine_casing": 6     // 成型时至少 6 个蒸汽机械方块
+     * }
+     * }</pre>
+     */
+    private static List<BlockMinimum> parseMinimums(ResourceLocation id, JsonObject json, List<Cell> cells) {
+        JsonElement element = json.has("最少") ? json.get("最少")
+                : json.has("minimums") ? json.get("minimums") : null;
+        if (element == null || element.isJsonNull()) {
+            return List.of();
+        }
+        if (!element.isJsonObject()) {
+            throw new IllegalArgumentException("Multiblock " + id + ": '最少' must be an object");
+        }
+        Map<Character, Integer> symbolCounts = new HashMap<>();
+        for (Cell cell : cells) {
+            symbolCounts.merge(cell.symbol(), 1, Integer::sum);
+        }
+        List<BlockMinimum> minimums = new ArrayList<>();
+        for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
+            String key = entry.getKey().trim();
+            if (key.isEmpty()) {
+                throw new IllegalArgumentException("Multiblock " + id + ": '最少' has an empty key");
+            }
+            JsonElement value = entry.getValue();
+            if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber()) {
+                throw new IllegalArgumentException("Multiblock " + id + ": '最少." + key + "' must be a number");
+            }
+            int count = value.getAsInt();
+            if (count < 1) {
+                throw new IllegalArgumentException("Multiblock " + id + ": '最少." + key + "' must be at least 1");
+            }
+            if (key.length() == 1) {
+                char symbol = key.charAt(0);
+                int actual = symbolCounts.getOrDefault(symbol, 0);
+                if (actual == 0) {
+                    throw new IllegalArgumentException("Multiblock " + id + ": '最少." + key
+                            + "' refers to symbol '" + symbol + "' which is not used in '结构'");
+                }
+                if (actual < count) {
+                    throw new IllegalArgumentException("Multiblock " + id + ": '结构' uses symbol '" + symbol
+                            + "' " + actual + " time(s), but '最少." + key + "' requires at least " + count);
+                }
+                continue;
+            }
+            if (key.startsWith("#")) {
+                ResourceLocation tagId = ResourceLocation.tryParse(
+                        MultiblockMatcher.qualify(id.getNamespace(), key.substring(1)));
+                if (tagId == null) {
+                    throw new IllegalArgumentException("Multiblock " + id + ": invalid block tag in '最少': " + key);
+                }
+                minimums.add(new BlockMinimum(null, TagKey.create(Registries.BLOCK, tagId), count));
+                continue;
+            }
+            ResourceLocation blockId = ResourceLocation.tryParse(
+                    MultiblockMatcher.qualify(id.getNamespace(), key));
+            if (blockId == null) {
+                throw new IllegalArgumentException("Multiblock " + id + ": invalid block id in '最少': " + key);
+            }
+            minimums.add(new BlockMinimum(blockId, null, count));
+        }
+        return minimums;
     }
 
     private static <T> Map<Character, Set<T>> copyMutable(Map<Character, Set<T>> source) {
@@ -595,10 +727,17 @@ public final class MultiblockStructure {
      */
     public MatchResult match(Level level, BlockPos controllerPos, Direction facing) {
         List<MultiblockPart> parts = new ArrayList<>();
+        int[] minimumHits = new int[this.blockMinimums.size()];
         for (Cell cell : this.cells) {
             BlockPos pos = offset(controllerPos, cell.dx(), cell.dy(), cell.dz(), facing);
             if (!level.isLoaded(pos)) {
                 return MatchResult.failure(pos, cell.matcher().describe(), "未加载的区块");
+            }
+            Block blockAt = level.getBlockState(pos).getBlock();
+            for (int index = 0; index < minimumHits.length; index++) {
+                if (this.blockMinimums.get(index).test(blockAt)) {
+                    minimumHits[index]++;
+                }
             }
             MultiblockPart detected = null;
             if (cell.matcher().test(level, pos)) {
@@ -624,6 +763,12 @@ public final class MultiblockStructure {
                     return MatchResult.failure(pos, cell.matcher().describe(), "已被其它控制器占用");
                 }
                 parts.add(detected);
+            }
+        }
+        for (int index = 0; index < minimumHits.length; index++) {
+            BlockMinimum minimum = this.blockMinimums.get(index);
+            if (minimumHits[index] < minimum.count()) {
+                return MatchResult.shortage(minimum.describe(), minimumHits[index]);
             }
         }
         return MatchResult.success(parts);

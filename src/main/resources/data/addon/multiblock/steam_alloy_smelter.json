@@ -1,0 +1,25 @@
+{
+  "id": "steam_alloy_smelter",
+  "level": "ULV",
+  "parallel": 8,
+  "time": "200",
+  "share": "true",
+  "最少": {
+    "meknh_core:steam_machine_casing": 9,
+    "meknh_core:bronze_firebox_casing": 6
+  },
+  "结构": [
+    ["FFF", "GGG", "BBB"],
+    ["FFF", "GPG", "BBB"],
+    ["FFF", "GPG", "BBB"],
+    ["F@F", "GGG", "BBB"]
+  ],
+  "组成": {
+    "F": ["meknh_core:bronze_firebox_casing",
+      {"allow": ["part:item_input", "part:item_output", "part:steam_input"]}],
+    "G": ["mekanism:structural_glass"],
+    "P": ["meknh_core:bronze_pipe_casing"],
+    "B": ["meknh_core:steam_machine_casing",
+      {"allow": ["part:item_input", "part:item_output", "part:steam_input"]}]
+  }
+}

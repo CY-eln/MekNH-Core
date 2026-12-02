@@ -41,6 +41,7 @@ import org.jetbrains.annotations.Nullable;
  *   "input":  [ ... ],                     // 见 MachineIngredient
  *   "output": [ ... ],                     // 见 MachineProduct，可带概率
  *   "extra_type": ["other_machine"],       // 额外可以执行本配方的机器
+ *   "vanilla": "minecraft:smelting",       // 转发：原版熔炉配方；或另一台机器/多方块的 ID，借用它的配方族
  *   "auto": true,                          // 标签模板：加载时按材料批量生成具体配方
  *   "whitelist": ["c:ingots/iron"],        // 只展开这些材料标签（空 = 不限制）
  *   "blacklist": ["c:ingots/uranium", "minecraft:amethyst_shard", "#ae2:all_quartz"], // 材料标签 / 物品 id / 物品标签（后两者按“从材料物品里剔除”处理）
@@ -274,12 +275,41 @@ public class MachineRecipe implements Recipe<MachineRecipeInput> {
     }
 
     /**
-     * 非 {@code null} 时表示这是一条“转发给原版配方类型”的模板配方，
-     * 例如电炉的 {@code minecraft:smelting}。
+     * 非 {@code null} 时表示这是一条“转发”模板配方：
+     * <ul>
+     *     <li>{@code minecraft:smelting}：运行原版熔炉配方；</li>
+     *     <li>其它机器 / 多方块 ID（例如 {@code meknh_core:alloy_smelter}）：借用那个配方族的
+     *     具体配方，本机器自己不用再写一份。{@code time} / {@code energy} 写了就覆盖借来的值。</li>
+     * </ul>
      */
     @Nullable
     public ResourceLocation vanilla() {
         return this.vanilla;
+    }
+
+    /**
+     * 原版熔炉配方类型 ID。
+     */
+    /**
+     * 原版熔炉配方类型 ID。
+     */
+    public static final ResourceLocation VANILLA_SMELTING = ResourceLocation.withDefaultNamespace("smelting");
+
+    /**
+     * 是否转发到原版熔炉配方（{@code "vanilla": "minecraft:smelting"}）。
+     */
+    public boolean isVanillaSmelting() {
+        return VANILLA_SMELTING.equals(this.vanilla);
+    }
+
+    /**
+     * 借用的配方族 ID；不是“借用别的机器配方”时返回 {@code null}。
+     *
+     * <p>也就是 {@code vanilla} 里写的机器 / 多方块 ID，原版熔炉不算。</p>
+     */
+    @Nullable
+    public ResourceLocation borrowedFamily() {
+        return this.vanilla == null || isVanillaSmelting() ? null : this.vanilla;
     }
 
     /**

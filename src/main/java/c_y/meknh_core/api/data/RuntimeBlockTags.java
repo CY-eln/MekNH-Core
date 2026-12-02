@@ -44,6 +44,9 @@ public final class RuntimeBlockTags {
             "bronze_brick_casing",
             "wrought_iron_brick_casing",
             "bronze_machine_casing",
+            "bronze_pipe_casing",
+            "bronze_gearbox",
+            "bronze_frame",
             "coke_oven_bricks",
             "primitive_blast_furnace_bricks"
     };

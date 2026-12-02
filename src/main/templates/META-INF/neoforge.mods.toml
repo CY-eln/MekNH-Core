@@ -65,6 +65,10 @@ config="${mod_id}.display.mixins.json"
 [[mixins]]
 config="${mod_id}.pipe.mixins.json"
 
+# 外壳 Mixin（框架碰撞箱 + 攀爬）
+[[mixins]]
+config="${mod_id}.casing.mixins.json"
+
 [[mixins]]
 config="${mod_id}.recipe.mixins.json"
 

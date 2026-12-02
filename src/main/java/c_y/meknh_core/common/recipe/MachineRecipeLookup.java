@@ -38,6 +38,11 @@ import org.jetbrains.annotations.Nullable;
  * <p>按 {@link RecipeManager} 实例缓存一份「机器 → 配方」索引，{@code /reload} 后会自动失效。
  * {@code "auto": true} 的标签模板在建立索引时由 {@link AutoRecipeGenerator} 展开成具体配方，
  * 模板本身不参与匹配。</p>
+ *
+ * <p>{@code "vanilla"} 有两种用法：写成 {@code minecraft:smelting} 就运行原版熔炉配方；
+ * 写成另一台机器 / 多方块的 ID（例如 {@code meknh_core:alloy_smelter}）则借用那个配方族的
+ * 具体配方，本机器不用再复制一份。两种写法都允许用配方里的 {@code time} / {@code energy}
+ * 覆盖被借用配方的对应值。</p>
  */
 public final class MachineRecipeLookup {
 
@@ -46,8 +51,13 @@ public final class MachineRecipeLookup {
     private static Map<ResourceLocation, List<RecipeHolder<MachineRecipe>>> cachedIndex = Map.of();
     /** 原版配方是按「机器 + 输入物品」缓存的：同一物品在不同机器上的时间/电流模板可能不同。 */
     private static final Map<SmeltKey, RecipeHolder<MachineRecipe>> SMELTING_CACHE = new HashMap<>();
+    /** 借用别的配方族时，按「本机器 + 被借用的配方」缓存派生出来的配方。 */
+    private static final Map<AliasKey, RecipeHolder<MachineRecipe>> ALIAS_CACHE = new HashMap<>();
 
     private record SmeltKey(ResourceLocation machine, Item item) {
+    }
+
+    private record AliasKey(ResourceLocation machine, ResourceLocation borrowed) {
     }
 
     private MachineRecipeLookup() {
@@ -78,7 +88,7 @@ public final class MachineRecipeLookup {
                 continue;
             }
             if (recipe.vanilla() != null) {
-                RecipeHolder<MachineRecipe> resolved = resolveVanilla(level, recipe, input);
+                RecipeHolder<MachineRecipe> resolved = resolveVanilla(manager, level, recipe, input, tier);
                 if (resolved != null) {
                     return resolved;
                 }
@@ -92,13 +102,80 @@ public final class MachineRecipeLookup {
     }
 
     /**
-     * 由一条 JSON 模板读取原版配方类型（目前支持 minecraft:smelting）。
+     * 解析 {@code vanilla} 模板：原版熔炉配方，或借用另一台机器的配方族。
      */
     @Nullable
-    private static RecipeHolder<MachineRecipe> resolveVanilla(Level level, MachineRecipe template, MachineRecipeInput input) {
-        if (!"minecraft:smelting".equals(template.vanilla().toString())) {
+    private static RecipeHolder<MachineRecipe> resolveVanilla(RecipeManager manager, Level level,
+                                                              MachineRecipe template, MachineRecipeInput input,
+                                                              VoltageTier tier) {
+        if (template.isVanillaSmelting()) {
+            return resolveSmelting(level, template, input);
+        }
+        return resolveAlias(manager, template, input, tier);
+    }
+
+    /**
+     * 借用另一台机器 / 多方块的配方族（{@code "vanilla": "meknh_core:alloy_smelter"}）。
+     *
+     * <p>只借具体配方，不链式借（被借的配方自己也写了 {@code vanilla} 就跳过），
+     * 并且仍然要求配方等级不高于本机器等级。</p>
+     */
+    @Nullable
+    private static RecipeHolder<MachineRecipe> resolveAlias(RecipeManager manager, MachineRecipe template,
+                                                            MachineRecipeInput input, VoltageTier tier) {
+        ResourceLocation source = template.borrowedFamily();
+        if (source == null || source.equals(template.machine())) {
             return null;
         }
+        List<RecipeHolder<MachineRecipe>> borrowed = index(manager).get(source);
+        if (borrowed == null || borrowed.isEmpty()) {
+            return null;
+        }
+        for (RecipeHolder<MachineRecipe> holder : borrowed) {
+            MachineRecipe candidate = holder.value();
+            if (candidate.vanilla() != null) {
+                continue;
+            }
+            if (!candidate.matchesLevel(tier)) {
+                continue;
+            }
+            if (!input.satisfies(candidate)) {
+                continue;
+            }
+            return derive(template, holder);
+        }
+        return null;
+    }
+
+    /**
+     * 把借来的配方改写成「本机器」的配方：输入输出照抄，时间/电流允许被模板覆盖。
+     */
+    private static RecipeHolder<MachineRecipe> derive(MachineRecipe template, RecipeHolder<MachineRecipe> borrowed) {
+        AliasKey key = new AliasKey(template.machine(), borrowed.id());
+        RecipeHolder<MachineRecipe> cached = ALIAS_CACHE.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        MachineRecipe source = borrowed.value();
+        int time = template.time() > 0 ? template.time() : source.time();
+        double energy = template.energy() >= 0.0D ? template.energy() : source.energy();
+        // 等级取两者较高的一侧，避免借高等级配方时把门槛降下来。
+        VoltageTier level = source.level().level() > template.level().level()
+                ? source.level() : template.level();
+        MachineRecipe derived = new MachineRecipe(template.machine(), level, time, energy,
+                source.inputs(), source.outputs(), template.extraTypes());
+        ResourceLocation id = MekNHCore.rl(template.machine().getPath() + "/alias/" + borrowed.id().getPath());
+        RecipeHolder<MachineRecipe> created = new RecipeHolder<>(id, derived);
+        ALIAS_CACHE.put(key, created);
+        return created;
+    }
+
+    /**
+     * 由一条 JSON 模板读取原版熔炉配方。
+     */
+    @Nullable
+    private static RecipeHolder<MachineRecipe> resolveSmelting(Level level, MachineRecipe template,
+                                                               MachineRecipeInput input) {
         ItemStack stack = ItemStack.EMPTY;
         for (int slot = 0; slot < input.size(); slot++) {
             ItemStack candidate = input.getItem(slot);
@@ -147,10 +224,43 @@ public final class MachineRecipeLookup {
     }
 
     /**
-     * 所有属于指定机器的配方（含 {@code extra_type} 指过来的）。
+     * 所有属于指定机器的配方（含 {@code extra_type} 指过来的）。借用别的配方族的模板保持原样。
      */
     public static List<RecipeHolder<MachineRecipe>> allFor(RecipeManager manager, ResourceLocation machine) {
         return index(manager).getOrDefault(machine, List.of());
+    }
+
+    /**
+     * 查看器/诊断用的“实际能跑的配方”：把借用别的配方族的模板展开成具体配方。
+     *
+     * <p>转发到原版熔炉的模板原样返回（那些机器在 JEI 里并进原版熔炉页）。</p>
+     */
+    public static List<RecipeHolder<MachineRecipe>> effectiveFor(RecipeManager manager, ResourceLocation machine) {
+        List<RecipeHolder<MachineRecipe>> direct = allFor(manager, machine);
+        if (direct.isEmpty()) {
+            return direct;
+        }
+        Map<ResourceLocation, RecipeHolder<MachineRecipe>> resolved = new java.util.LinkedHashMap<>();
+        for (RecipeHolder<MachineRecipe> holder : direct) {
+            MachineRecipe recipe = holder.value();
+            ResourceLocation source = recipe.borrowedFamily();
+            if (source == null || source.equals(machine)) {
+                resolved.putIfAbsent(holder.id(), holder);
+                continue;
+            }
+            List<RecipeHolder<MachineRecipe>> borrowed = index(manager).get(source);
+            if (borrowed == null) {
+                continue;
+            }
+            for (RecipeHolder<MachineRecipe> candidate : borrowed) {
+                if (candidate.value().vanilla() != null) {
+                    continue;
+                }
+                RecipeHolder<MachineRecipe> derived = derive(recipe, candidate);
+                resolved.putIfAbsent(derived.id(), derived);
+            }
+        }
+        return List.copyOf(resolved.values());
     }
 
     /**
@@ -160,6 +270,7 @@ public final class MachineRecipeLookup {
         cachedManager = null;
         cachedIndex = Map.of();
         SMELTING_CACHE.clear();
+        ALIAS_CACHE.clear();
     }
 
     private static Map<ResourceLocation, List<RecipeHolder<MachineRecipe>>> index(RecipeManager manager) {

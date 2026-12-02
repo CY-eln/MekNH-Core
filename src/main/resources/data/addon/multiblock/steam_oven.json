@@ -5,6 +5,9 @@
   "time": "200",
   "energy": 0.25,
   "share": "true",
+  "最少": {
+    "meknh_core:steam_machine_casing": 6
+  },
   "结构": [
     ["FFF", "BBB", "_B"],
     ["FFF", "B#B", "_B"],

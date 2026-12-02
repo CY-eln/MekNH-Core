@@ -1,9 +1,12 @@
-﻿{
+{
   "id": "steam_macerator",
   "level": "ULV",
   "parallel": 8,
   "time": "200",
   "share": "true",
+  "最少": {
+    "meknh_core:steam_machine_casing": 14
+  },
   "结构": [
     ["BBB", "BBB", "BBB"],
     ["BBB", "B#B", "BBB"],
