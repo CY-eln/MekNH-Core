@@ -8,7 +8,6 @@ import c_y.meknh_core.api.multiblock.MultiblockVariant;
 import c_y.meknh_core.common.pipe.FePipeDefinition;
 import c_y.meknh_core.common.pipe.FePipeRegistration;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
-import c_y.meknh_core.common.data.voltage.VoltageTier;
 import c_y.meknh_core.common.machine.steam.SteamVariant;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;

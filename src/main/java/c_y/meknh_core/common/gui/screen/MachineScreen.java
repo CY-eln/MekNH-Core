@@ -100,9 +100,9 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
       super.init();
       this.tabs.init(this.machinePos());
       this.tabs.setEnergyClick(this::cycleEnergyUnit);
-      this.tabs.setTransporterClick(this.transporter::toggle);      if (MeknhUiTool.isEditorMode() && ((MachineMenu)this.menu).definition() != null) {
+      this.tabs.setTransporterClick(this.transporter::toggle);      if (MeknhUiTool.isEditorMode() && this.menu.definition() != null) {
          if (this.editor == null) {
-            this.editor = new MachineEditorOverlay(this, ((MachineMenu)this.menu).definition(), ((MachineMenu)this.menu).level());
+            this.editor = new MachineEditorOverlay(this, this.menu.definition(), this.menu.level());
          }
 
          this.editor.init();
@@ -121,13 +121,13 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
             MachineBackgroundState.fromSynced(this.menu.data(MachineMenu.DATA_RUNNING) != 0,
                   this.menu.data(this.menu.isSteam() ? MachineMenu.DATA_STEAM : MachineMenu.DATA_ENERGY)),
             this.font.width(this.title), this.backgroundMaterial());
-      if (((MachineMenu)this.menu).usesSteamLayout()) {
+      if (this.menu.usesSteamLayout()) {
          // 蒸汽布局：输入槽 - 进度条 - 输出槽；底部横向槽按机器类型绘制。
-         int inputSlots = ((MachineMenu)this.menu).definition() == null ? 0 : ((MachineMenu)this.menu).definition().itemInputSlots();
-         int outputSlots = ((MachineMenu)this.menu).definition() == null ? 0 : ((MachineMenu)this.menu).definition().itemOutputSlots();
-         int machineSlots = ((MachineMenu)this.menu).machineSlotCount();
-         for (int index = 0; index < ((MachineMenu)this.menu).slots.size(); index++) {
-            Slot slot = (Slot)((MachineMenu)this.menu).slots.get(index);
+         int inputSlots = this.menu.definition() == null ? 0 : this.menu.definition().itemInputSlots();
+         int outputSlots = this.menu.definition() == null ? 0 : this.menu.definition().itemOutputSlots();
+         int machineSlots = this.menu.machineSlotCount();
+         for (int index = 0; index < this.menu.slots.size(); index++) {
+            Slot slot = this.menu.slots.get(index);
             ResourceLocation texture;
             if (index < inputSlots) {
                texture = MekGuiTextures.SLOT_INPUT;
@@ -139,11 +139,11 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
             graphics.blit(texture, this.leftPos + slot.x - 1, this.topPos + slot.y - 1, 0.0F, 0.0F, 18, 18, 18, 18);
          }
          // 横向结构：输入槽 - 进度条 - 输出槽。
-         ProgressElement.renderChargingArrow(graphics, ((MachineMenu)this.menu).data(MachineMenu.DATA_RUNNING) != 0,
+         ProgressElement.renderChargingArrow(graphics, this.menu.data(MachineMenu.DATA_RUNNING) != 0,
                this.progressRatio(),
                this.leftPos + SteamGuiLayout.progressX(inputSlots, outputSlots), this.topPos + SteamGuiLayout.PROGRESS_Y);
-         if (((MachineMenu)this.menu).isSteam()) {
-            MachineLevel level = ((MachineMenu)this.menu).level();
+         if (this.menu.isSteam()) {
+            MachineLevel level = this.menu.level();
             long capacity = level == null ? 0L : level.steamCapacity();
             ChemicalBarElement.render(graphics, this.steamStack(), capacity, this.leftPos, this.topPos);
             ChemicalBarElement.renderDumpButton(graphics, this.leftPos, this.topPos);
@@ -159,7 +159,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
             GuiDraw.nineSliceXY(graphics, MekGuiTextures.SLOT_OUTPUT, x, y,
                   18, 58, 1, 1, 18, 18, 0, 0, 18, 18);
             // 一个 MEK 槽同时容纳流体或化学品，按当前内容绘制液面。
-            MachineMenu menu = (MachineMenu) this.menu;
+            MachineMenu menu =  this.menu;
             ChemicalStack gas = menu.syncedChemical(MachineMenu.DATA_GAS_OUT, MachineMenu.DATA_GAS_OUT_ID);
             net.neoforged.neoforge.fluids.FluidStack fluid =
                     menu.syncedFluid(MachineMenu.DATA_FLUID_OUT, MachineMenu.DATA_FLUID_OUT_ID);
@@ -197,7 +197,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
 
       this.renderLayout(graphics);
 
-      for (Slot slot : ((MachineMenu)this.menu).slots) {
+      for (Slot slot : this.menu.slots) {
          if (this.isPlayerSlot(slot)) {
             graphics.blit(MachineGuiTextures.SLOT, this.leftPos + slot.x - 1, this.topPos + slot.y - 1, 0.0F, 0.0F, 18, 18, 18, 18);
          }
@@ -205,14 +205,14 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
    }
 
    private void renderLayout(GuiGraphics graphics) {
-      if (((MachineMenu)this.menu).definition() != null) {
-         List<UiElement> elements = MachineUiLayouts.current(((MachineMenu)this.menu).definition().id());
+      if (this.menu.definition() != null) {
+         List<UiElement> elements = MachineUiLayouts.current(this.menu.definition().id());
          if (elements == null || elements.isEmpty()) {
-            elements = MachineUiLayouts.defaults(((MachineMenu)this.menu).definition(), ((MachineMenu)this.menu).level());
+            elements = MachineUiLayouts.defaults(this.menu.definition(), this.menu.level());
          }
 
          float storage = this.storageRatio();
-         MachineMenu menu = (MachineMenu) this.menu;
+         MachineMenu menu =  this.menu;
          for (UiElement element : elements) {
             GaugeElement.Content content = switch (element.kind()) {
                case STEAM -> this.steamStack().isEmpty() ? null : GaugeElement.Content.of(this.steamStack());
@@ -229,41 +229,41 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
    }
 
    public float storageRatio() {
-      return ((MachineMenu)this.menu).isSteam() ? this.steamRatio() : this.energyRatio();
+      return this.menu.isSteam() ? this.steamRatio() : this.energyRatio();
    }
 
    public MachineLevel machineLevel() {
-      return ((MachineMenu)this.menu).level();
+      return this.menu.level();
    }
 
    public boolean steamMachine() {
-      return ((MachineMenu)this.menu).isSteam();
+      return this.menu.isSteam();
    }
 
    public float progressRatio() {
-      int total = ((MachineMenu)this.menu).data(3);
-      return total <= 0 ? 0.0F : Mth.clamp((float)((MachineMenu)this.menu).data(2) / (float)total, 0.0F, 1.0F);
+      int total = this.menu.data(3);
+      return total <= 0 ? 0.0F : Mth.clamp((float)this.menu.data(2) / (float)total, 0.0F, 1.0F);
    }
 
    public float energyRatio() {
-      MachineLevel level = ((MachineMenu)this.menu).level();
+      MachineLevel level = this.menu.level();
       return level != null && level.energyCapacity() > 0L
-         ? Mth.clamp((float)((MachineMenu)this.menu).data(0) / (float)level.energyCapacity(), 0.0F, 1.0F)
+         ? Mth.clamp((float)this.menu.data(0) / (float)level.energyCapacity(), 0.0F, 1.0F)
          : 0.0F;
    }
 
    public float steamRatio() {
-      MachineLevel level = ((MachineMenu)this.menu).level();
-      return level != null && level.steamCapacity() > 0L ? Mth.clamp((float)((MachineMenu)this.menu).data(1) / (float)level.steamCapacity(), 0.0F, 1.0F) : 0.0F;
+      MachineLevel level = this.menu.level();
+      return level != null && level.steamCapacity() > 0L ? Mth.clamp((float)this.menu.data(1) / (float)level.steamCapacity(), 0.0F, 1.0F) : 0.0F;
    }
 
    public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
       super.render(graphics, mouseX, mouseY, partialTick);
-      int warningCode = ((MachineMenu)this.menu).data(MachineMenu.DATA_WARNING);
+      int warningCode = this.menu.data(MachineMenu.DATA_WARNING);
       this.tabs.renderTabs(graphics, this.leftPos, this.topPos,
-            ((MachineMenu)this.menu).data(MachineMenu.DATA_REDSTONE),
-            ((MachineMenu)this.menu).data(MachineMenu.DATA_PRIVATE) != 0, warningCode,
-            ((MachineMenu)this.menu).isSteam(), this.backgroundMaterial(),
+            this.menu.data(MachineMenu.DATA_REDSTONE),
+            this.menu.data(MachineMenu.DATA_PRIVATE) != 0, warningCode,
+            this.menu.isSteam(), this.backgroundMaterial(),
             mouseX, mouseY, !this.transporter.isOpen());
       if (this.transporter.isOpen()) {
          this.transporter.render(graphics, this.font, this.leftPos, this.topPos, this.transporterContext(),
@@ -282,7 +282,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
 
    protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
       MachineBackgroundMaterial material = this.backgroundMaterial();
-      boolean centered = ((MachineMenu)this.menu).usesSteamLayout();
+      boolean centered = this.menu.usesSteamLayout();
       int titleWidth = this.font.width(this.title);
       int titleX = centered ? (this.imageWidth - titleWidth) / 2 : this.titleLabelX;
       int titleY = centered ? 6 : this.titleLabelY;
@@ -313,36 +313,36 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
             this.leftPos, this.topPos, this.configContext())) {
          return;
       }
-      if (((MachineMenu)this.menu).isSteam() && ChemicalBarElement.isOverBar((double)mouseX, (double)mouseY, this.leftPos, this.topPos)) {
+      if (this.menu.isSteam() && ChemicalBarElement.isOverBar((double)mouseX, (double)mouseY, this.leftPos, this.topPos)) {
          ChemicalBarElement.renderTooltip(graphics, this.font, this.steamStack(), mouseX, mouseY);
          return;
       }
-      if (((MachineMenu)this.menu).isSteam() && ChemicalBarElement.isOverDump((double)mouseX, (double)mouseY, this.leftPos, this.topPos)) {
+      if (this.menu.isSteam() && ChemicalBarElement.isOverDump((double)mouseX, (double)mouseY, this.leftPos, this.topPos)) {
          graphics.renderTooltip(this.font, Component.translatable("gui.meknh_core.dump_steam"), mouseX, mouseY);
          return;
       }
-      if (((MachineMenu)this.menu).usesSteamLayout() && !((MachineMenu)this.menu).isSteam()
+      if (this.menu.usesSteamLayout() && !this.menu.isSteam()
             && mouseX >= this.leftPos + 164 && mouseX < this.leftPos + 170
             && mouseY >= this.topPos + 16 && mouseY < this.topPos + 70) {
-         MachineLevel level = ((MachineMenu)this.menu).level();
+         MachineLevel level = this.menu.level();
          long capacity = level == null ? 0L : level.energyCapacity();
          graphics.renderComponentTooltip(this.font, java.util.List.of(
                Component.translatable("gui.meknh_core.energy_stored",
                      c_y.meknh_core.common.util.EnergyText.shortFe(
-                           ((MachineMenu)this.menu).data(MachineMenu.DATA_ENERGY)),
+                           this.menu.data(MachineMenu.DATA_ENERGY)),
                      c_y.meknh_core.common.util.EnergyText.shortFe(capacity))), mouseX, mouseY);
          return;
       }
-      int warningCode = ((MachineMenu)this.menu).data(MachineMenu.DATA_WARNING);
+      int warningCode = this.menu.data(MachineMenu.DATA_WARNING);
       TabStrip.Tab tab = TabStrip.tabAt(mouseX, mouseY, this.leftPos, this.topPos, warningCode != 0);
       if (tab != null) {
          switch (tab) {
             case CONFIG -> graphics.renderTooltip(this.font, Component.translatable("gui.meknh_core.tab.config"), mouseX, mouseY);
             case TRANSPORTER -> graphics.renderTooltip(this.font, Component.translatable("gui.meknh_core.tab.transporter"), mouseX, mouseY);
             case SECURITY -> graphics.renderTooltip(this.font, Component.translatable(
-                  c_y.meknh_core.common.security.SecurityText.tabKey(((MachineMenu)this.menu).data(19))
+                  c_y.meknh_core.common.security.SecurityText.tabKey(this.menu.data(19))
             ), mouseX, mouseY);
-            case REDSTONE -> graphics.renderTooltip(this.font, RedstoneMode.byOrdinal(((MachineMenu)this.menu).data(18)).displayName(), mouseX, mouseY);
+            case REDSTONE -> graphics.renderTooltip(this.font, RedstoneMode.byOrdinal(this.menu.data(18)).displayName(), mouseX, mouseY);
             case ENERGY -> graphics.renderComponentTooltip(this.font, this.energyTabTooltip(), mouseX, mouseY);
             case WARNING -> graphics.renderComponentTooltip(this.font, this.warningTooltip(warningCode), mouseX, mouseY);
          }
@@ -356,7 +356,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
       }
 
       if (this.isOverMekSlot(mouseX, mouseY)) {
-         MachineMenu menu = (MachineMenu) this.menu;
+         MachineMenu menu =  this.menu;
          ChemicalStack gas = menu.syncedChemical(MachineMenu.DATA_GAS_OUT, MachineMenu.DATA_GAS_OUT_ID);
          net.neoforged.neoforge.fluids.FluidStack fluid =
                  menu.syncedFluid(MachineMenu.DATA_FLUID_OUT, MachineMenu.DATA_FLUID_OUT_ID);
@@ -381,8 +381,8 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
       }
 
       if (this.hoveredSlot != null && this.hoveredSlot.hasItem()) {
-         int index = ((MachineMenu)this.menu).slots.indexOf(this.hoveredSlot);
-         if (index >= 0 && index < ((MachineMenu)this.menu).machineSlotCount()) {
+         int index = this.menu.slots.indexOf(this.hoveredSlot);
+         if (index >= 0 && index < this.menu.machineSlotCount()) {
             graphics.renderTooltip(this.font, this.hoveredSlot.getItem().getHoverName(), mouseX, mouseY);
             return;
          }
@@ -395,12 +395,12 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
     * 流体/化学品竖向槽的 tooltip：有内容时显示名称 + mB，空槽不显示。
     */
    private boolean renderTankTooltip(GuiGraphics graphics, int mouseX, int mouseY) {
-      if (((MachineMenu)this.menu).definition() == null) {
+      if (this.menu.definition() == null) {
          return false;
       }
-      List<UiElement> elements = MachineUiLayouts.current(((MachineMenu)this.menu).definition().id());
+      List<UiElement> elements = MachineUiLayouts.current(this.menu.definition().id());
       if (elements == null || elements.isEmpty()) {
-         elements = MachineUiLayouts.defaults(((MachineMenu)this.menu).definition(), ((MachineMenu)this.menu).level());
+         elements = MachineUiLayouts.defaults(this.menu.definition(), this.menu.level());
       }
       for (UiElement element : elements) {
          int x = this.leftPos + element.x();
@@ -413,12 +413,12 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
          boolean fluid;
          switch (element.kind()) {
             case ENERGY -> {
-               MachineLevel level = ((MachineMenu)this.menu).level();
+               MachineLevel level = this.menu.level();
                long capacity = level == null ? 0L : level.energyCapacity();
                graphics.renderComponentTooltip(this.font, java.util.List.of(
                      Component.translatable("gui.meknh_core.energy_stored",
                            c_y.meknh_core.common.util.EnergyText.shortFe(
-                                 ((MachineMenu)this.menu).data(MachineMenu.DATA_ENERGY)),
+                                 this.menu.data(MachineMenu.DATA_ENERGY)),
                            c_y.meknh_core.common.util.EnergyText.shortFe(capacity))), mouseX, mouseY);
                return true;
             }
@@ -446,8 +446,8 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
                continue;
             }
          }
-         int amount = ((MachineMenu)this.menu).data(amountIndex);
-         int id = ((MachineMenu)this.menu).data(idIndex);
+         int amount = this.menu.data(amountIndex);
+         int id = this.menu.data(idIndex);
          if (amount <= 0 || id < 0) {
             return true;
          }
@@ -459,7 +459,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
                return true;
             }
             name = new net.neoforged.neoforge.fluids.FluidStack(value, amount).getHoverName();
-            capacity = ((MachineMenu)this.menu).fluidCapacity(
+            capacity = this.menu.fluidCapacity(
                   element.kind() == UiElementKind.FLUID_IN);
          } else {
             Chemical value = MekanismAPI.CHEMICAL_REGISTRY.byId(id);
@@ -467,7 +467,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
                return true;
             }
             name = value.getTextComponent();
-            capacity = ((MachineMenu)this.menu).chemicalCapacity(
+            capacity = this.menu.chemicalCapacity(
                   element.kind() == UiElementKind.GAS_IN);
          }
          graphics.renderTooltip(this.font, Component.literal(name.getString() + "：" + amount
@@ -478,14 +478,14 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
    }
 
    private boolean hasMekOutputSlot() {
-      return ((MachineMenu)this.menu).definition() != null
-            && !((MachineMenu)this.menu).isSteam()
-            && ((MachineMenu)this.menu).definition().id().equals(c_y.meknh_core.MekNHCore.rl("extractor"));
+      return this.menu.definition() != null
+            && !this.menu.isSteam()
+            && this.menu.definition().id().equals(c_y.meknh_core.MekNHCore.rl("extractor"));
    }
 
    private int mekSlotX() {
-      int inputSlots = ((MachineMenu)this.menu).definition().itemInputSlots();
-      int outputSlots = ((MachineMenu)this.menu).definition().itemOutputSlots();
+      int inputSlots = this.menu.definition().itemInputSlots();
+      int outputSlots = this.menu.definition().itemOutputSlots();
       return this.leftPos + SteamGuiLayout.outputX(inputSlots, outputSlots, Math.max(0, outputSlots - 1))
             + SteamGuiLayout.SLOT_SIZE + SteamGuiLayout.GAP;
    }
@@ -500,20 +500,20 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
    }
 
    private boolean isOverProgress(int mouseX, int mouseY) {
-      if (((MachineMenu)this.menu).definition() == null) {
+      if (this.menu.definition() == null) {
          return false;
       }
-      if (((MachineMenu)this.menu).usesSteamLayout()) {
-         int inputSlots = ((MachineMenu)this.menu).definition().itemInputSlots();
-         int outputSlots = ((MachineMenu)this.menu).definition().itemOutputSlots();
+      if (this.menu.usesSteamLayout()) {
+         int inputSlots = this.menu.definition().itemInputSlots();
+         int outputSlots = this.menu.definition().itemOutputSlots();
          int x = this.leftPos + SteamGuiLayout.progressX(inputSlots, outputSlots);
          int y = this.topPos + SteamGuiLayout.PROGRESS_Y;
          return mouseX >= x && mouseX < x + SteamGuiLayout.PROGRESS_WIDTH
                && mouseY >= y && mouseY < y + SteamGuiLayout.PROGRESS_HEIGHT;
       }
-      List<UiElement> elements = MachineUiLayouts.current(((MachineMenu)this.menu).definition().id());
+      List<UiElement> elements = MachineUiLayouts.current(this.menu.definition().id());
       if (elements == null || elements.isEmpty()) {
-         elements = MachineUiLayouts.defaults(((MachineMenu)this.menu).definition(), ((MachineMenu)this.menu).level());
+         elements = MachineUiLayouts.defaults(this.menu.definition(), this.menu.level());
       }
       for (UiElement element : elements) {
          if (element.kind() != UiElementKind.PROGRESS) {
@@ -530,15 +530,15 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
    }
 
    private java.util.List<Component> energyTabTooltip() {
-      if (((MachineMenu)this.menu).isSteam()) {
+      if (this.menu.isSteam()) {
          return this.steamEnergyTooltip();
       }
-      MachineLevel level = ((MachineMenu)this.menu).level();
+      MachineLevel level = this.menu.level();
       long capacity = level == null ? 0L : level.energyCapacity();
-      long stored = ((MachineMenu)this.menu).data(MachineMenu.DATA_ENERGY);
+      long stored = this.menu.data(MachineMenu.DATA_ENERGY);
       java.util.List<Component> tooltip = new java.util.ArrayList<>(3);
       tooltip.add(Component.translatable("gui.meknh_core.energy_using",
-            this.energyComponent(((MachineMenu)this.menu).data(MachineMenu.DATA_ENERGY_PER_TICK))));
+            this.energyComponent(this.menu.data(MachineMenu.DATA_ENERGY_PER_TICK))));
       tooltip.add(Component.translatable("gui.meknh_core.energy_needed",
             this.energyComponent(Math.max(0L, capacity - stored))));
       tooltip.add(Component.translatable("gui.meknh_core.energy_unit_label",
@@ -556,9 +556,9 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
    }
 
    private java.util.List<Component> steamEnergyTooltip() {
-      MachineLevel level = ((MachineMenu)this.menu).level();
+      MachineLevel level = this.menu.level();
       long capacity = level == null ? 0L : level.steamCapacity();
-      long stored = ((MachineMenu)this.menu).data(MachineMenu.DATA_STEAM);
+      long stored = this.menu.data(MachineMenu.DATA_STEAM);
       java.util.List<Component> tooltip = new java.util.ArrayList<>(3);
       switch (this.steamEnergyUnit) {
          case 1 -> tooltip.add(Component.translatable("gui.meknh_core.steam_stored_b", decimal(stored / 1000.0D), decimal(capacity / 1000.0D)));
@@ -585,7 +585,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
       java.util.List<Component> tooltip = new java.util.ArrayList<>();
       tooltip.add(Component.translatable("gui.meknh_core.tab.warning"));
       if ((code & 1) != 0) {
-         tooltip.add(Component.translatable(((MachineMenu)this.menu).isSteam()
+         tooltip.add(Component.translatable(this.menu.isSteam()
                ? "gui.meknh_core.warning.no_steam"
                : "gui.meknh_core.warning.no_energy"));
       }
@@ -613,7 +613,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
     * 横向条显示蒸汽能量罐：存量来自每 tick 同步的 {@code DATA_STEAM}。
     */
    private ChemicalStack steamStack() {
-      int amount = ((MachineMenu)this.menu).data(MachineMenu.DATA_STEAM);
+      int amount = this.menu.data(MachineMenu.DATA_STEAM);
       if (amount <= 0) {
          return ChemicalStack.EMPTY;
       }
@@ -622,12 +622,12 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
 
    private void sendButton(int id) {
       if (this.minecraft != null && this.minecraft.gameMode != null) {
-         this.minecraft.gameMode.handleInventoryButtonClick(((MachineMenu)this.menu).containerId, id);
+         this.minecraft.gameMode.handleInventoryButtonClick(this.menu.containerId, id);
       }
    }
 
    private void cycleEnergyUnit(int button) {
-      if (((MachineMenu)this.menu).isSteam()) {
+      if (this.menu.isSteam()) {
          this.steamEnergyUnit = button == 0
                ? (this.steamEnergyUnit + 1) % 3
                : Math.floorMod(this.steamEnergyUnit - 1, 3);
@@ -642,30 +642,30 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
       return new SideConfigPanel.Context() {
          @Override
          public int sideMode(int type, Direction side) {
-            return ((MachineMenu)MachineScreen.this.menu).data(
-                  ((MachineMenu)MachineScreen.this.menu).sideDataBase(type) + side.ordinal());
+            return MachineScreen.this.menu.data(
+                  MachineScreen.this.menu.sideDataBase(type) + side.ordinal());
          }
 
          @Override
          public boolean supports(int type) {
-            return ((MachineMenu)MachineScreen.this.menu).supportsConfigType(type);
+            return MachineScreen.this.menu.supportsConfigType(type);
          }
 
          @Override
          public boolean autoEject(int type) {
-            return ((MachineMenu)MachineScreen.this.menu).data(MachineMenu.DATA_AUTO_EJECT + type) != 0;
+            return MachineScreen.this.menu.data(MachineMenu.DATA_AUTO_EJECT + type) != 0;
          }
 
          @Override
          public boolean canEject(int type) {
-            MachineBlockEntity machine = ((MachineMenu)MachineScreen.this.menu).machine();
+            MachineBlockEntity machine = MachineScreen.this.menu.machine();
             return machine != null && machine.canEjectSideType(
                   c_y.meknh_core.common.machine.config.MachineConfigType.VALUES[type]);
          }
 
          @Override
          public boolean allowsMode(int type, c_y.meknh_core.common.machine.config.SideMode mode) {
-            MachineBlockEntity machine = ((MachineMenu)MachineScreen.this.menu).machine();
+            MachineBlockEntity machine = MachineScreen.this.menu.machine();
             return machine != null && machine.allowsSideMode(
                   c_y.meknh_core.common.machine.config.MachineConfigType.VALUES[type], mode);
          }
@@ -696,17 +696,17 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
       return new TransporterPanel.Context() {
          @Override
          public int strictInput() {
-            return ((MachineMenu)MachineScreen.this.menu).data(MachineMenu.DATA_STRICT_INPUT);
+            return MachineScreen.this.menu.data(MachineMenu.DATA_STRICT_INPUT);
          }
 
          @Override
          public int outputColor() {
-            return ((MachineMenu)MachineScreen.this.menu).data(MachineMenu.DATA_OUTPUT_COLOR);
+            return MachineScreen.this.menu.data(MachineMenu.DATA_OUTPUT_COLOR);
          }
 
          @Override
          public int inputColor(Direction direction) {
-            return ((MachineMenu)MachineScreen.this.menu).data(MachineMenu.DATA_INPUT_COLOR + direction.ordinal());
+            return MachineScreen.this.menu.data(MachineMenu.DATA_INPUT_COLOR + direction.ordinal());
          }
 
          @Override
@@ -724,12 +724,12 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
 
 
    private Direction facing() {
-      MachineBlockEntity machine = ((MachineMenu)this.menu).machine();
+      MachineBlockEntity machine = this.menu.machine();
       if (machine == null) {
          return Direction.NORTH;
       } else {
          BlockState state = machine.getBlockState();
-         return state.hasProperty(MachineBlock.FACING) ? (Direction)state.getValue(MachineBlock.FACING) : Direction.NORTH;
+         return state.hasProperty(MachineBlock.FACING) ? state.getValue(MachineBlock.FACING) : Direction.NORTH;
       }
    }
 
@@ -743,7 +743,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
 
 
    private net.minecraft.core.BlockPos machinePos() {
-      MachineBlockEntity machine = ((MachineMenu)this.menu).machine();
+      MachineBlockEntity machine = this.menu.machine();
       return machine == null ? this.minecraft.player.blockPosition() : machine.getBlockPos();
    }
 
@@ -761,7 +761,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
          return this.transporter.mouseClicked(mouseX, mouseY, button, this.leftPos, this.topPos,
                this.transporterContext());
       }
-      int warning = ((MachineMenu)this.menu).data(MachineMenu.DATA_WARNING);
+      int warning = this.menu.data(MachineMenu.DATA_WARNING);
       if (this.tabs.isConfigOpen()) {
          return this.tabs.mouseClicked(mouseX, mouseY, button, this.leftPos, this.topPos,
                warning != 0, this::sendButton, this.configContext());
@@ -769,7 +769,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
       if (this.handleDropper(mouseX, mouseY, button)) {
          return true;
       }
-      if (((MachineMenu)this.menu).isSteam()
+      if (this.menu.isSteam()
             && ChemicalBarElement.isOverDump(mouseX, mouseY, this.leftPos, this.topPos)) {
          if (button == 0) {
             this.sendButton(MachineMenu.BUTTON_DUMP_STEAM);
@@ -782,9 +782,9 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
       }
       // 点击进度条：打开该机器的 JEI 配方页（不再显示进度百分比）。
       if (button == 0 && this.isOverProgress((int)mouseX, (int)mouseY)) {
-         if (((MachineMenu)this.menu).definition() != null
+         if (this.menu.definition() != null
                && c_y.meknh_core.client.jei.MeknhJeiPlugin.openMachineRecipes(
-                     ((MachineMenu)this.menu).definition().id())) {
+                     this.menu.definition().id())) {
             return true;
          }
       }
@@ -797,7 +797,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
    /** Prevent recipe-viewer grids from drawing over and consuming clicks on side controls. */
    public java.util.List<net.minecraft.client.renderer.Rect2i> jeiExtraAreas() {
       java.util.List<net.minecraft.client.renderer.Rect2i> areas = this.tabs.extraAreas(
-            this.leftPos, this.topPos, ((MachineMenu)this.menu).data(MachineMenu.DATA_WARNING) != 0);
+            this.leftPos, this.topPos, this.menu.data(MachineMenu.DATA_WARNING) != 0);
       if (this.transporter.isOpen()) {
          areas.add(this.transporter.bounds(this.leftPos, this.topPos));
       }
@@ -806,11 +806,11 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
 
    public java.util.Optional<? extends mezz.jei.api.runtime.IClickableIngredient<?>> jeiTankIngredient(
          mezz.jei.api.gui.builder.IClickableIngredientFactory factory, double mouseX, double mouseY) {
-      MachineBlockEntity machine = ((MachineMenu)this.menu).machine();
+      MachineBlockEntity machine = this.menu.machine();
       if (machine == null) {
          return java.util.Optional.empty();
       }
-      if (((MachineMenu)this.menu).isSteam()
+      if (this.menu.isSteam()
             && ChemicalBarElement.isOverBar(mouseX, mouseY, this.leftPos, this.topPos)) {
          return machine.steamTank() == null ? java.util.Optional.empty()
                : this.chemicalIngredient(factory, machine.steamTank().getStack(),
@@ -828,12 +828,12 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
          }
          return java.util.Optional.empty();
       }
-      if (((MachineMenu)this.menu).definition() == null) {
+      if (this.menu.definition() == null) {
          return java.util.Optional.empty();
       }
-      List<UiElement> elements = MachineUiLayouts.current(((MachineMenu)this.menu).definition().id());
+      List<UiElement> elements = MachineUiLayouts.current(this.menu.definition().id());
       if (elements == null || elements.isEmpty()) {
-         elements = MachineUiLayouts.defaults(((MachineMenu)this.menu).definition(), ((MachineMenu)this.menu).level());
+         elements = MachineUiLayouts.defaults(this.menu.definition(), this.menu.level());
       }
       for (UiElement element : elements) {
          int x = this.leftPos + element.x();
@@ -903,12 +903,12 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
       if (!c_y.meknh_core.common.gui.element.DropperInteraction.isDropper()) {
          return false;
       }
-      MachineBlockEntity machine = ((MachineMenu)this.menu).machine();
+      MachineBlockEntity machine = this.menu.machine();
       if (machine == null) {
          return false;
       }
       net.minecraft.core.BlockPos pos = machine.getBlockPos();
-      if (((MachineMenu)this.menu).isSteam()
+      if (this.menu.isSteam()
             && ChemicalBarElement.isOverBar(mouseX, mouseY, this.leftPos, this.topPos)) {
          return c_y.meknh_core.common.gui.element.DropperInteraction.click(pos,
                c_y.meknh_core.common.network.DropperUsePayload.TANK_CHEMICAL, 0,
@@ -916,19 +916,19 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
       }
       if (this.hasMekOutputSlot() && this.isOverMekSlot(mouseX, mouseY)) {
          // 客户端方块实体里的罐体不一定同步；使用菜单数据判断当前是气体还是流体。
-         boolean gas = ((MachineMenu)this.menu).data(MachineMenu.DATA_GAS_OUT) > 0
-               && ((MachineMenu)this.menu).data(MachineMenu.DATA_GAS_OUT_ID) >= 0;
+         boolean gas = this.menu.data(MachineMenu.DATA_GAS_OUT) > 0
+               && this.menu.data(MachineMenu.DATA_GAS_OUT_ID) >= 0;
          return c_y.meknh_core.common.gui.element.DropperInteraction.click(pos,
                gas ? c_y.meknh_core.common.network.DropperUsePayload.TANK_CHEMICAL
                    : c_y.meknh_core.common.network.DropperUsePayload.TANK_FLUID,
                gas ? 2 : 1, button, Screen.hasShiftDown());
       }
-      if (((MachineMenu)this.menu).definition() == null) {
+      if (this.menu.definition() == null) {
          return false;
       }
-      List<UiElement> elements = MachineUiLayouts.current(((MachineMenu)this.menu).definition().id());
+      List<UiElement> elements = MachineUiLayouts.current(this.menu.definition().id());
       if (elements == null || elements.isEmpty()) {
-         elements = MachineUiLayouts.defaults(((MachineMenu)this.menu).definition(), ((MachineMenu)this.menu).level());
+         elements = MachineUiLayouts.defaults(this.menu.definition(), this.menu.level());
       }
       for (UiElement element : elements) {
          int tankType;
@@ -1040,7 +1040,7 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
    }
 
    public <T extends GuiEventListener & Renderable & NarratableEntry> T addEditorWidget(T widget) {
-      return (T)this.addRenderableWidget(widget);
+      return this.addRenderableWidget(widget);
    }
 
    public void notifyPlayer(Component message) {
@@ -1056,6 +1056,6 @@ public class MachineScreen extends AbstractContainerScreen<MachineMenu> {
    }
 
    private boolean isPlayerSlot(Slot slot) {
-      return slot.index >= ((MachineMenu)this.menu).machineSlotCount();
+      return slot.index >= this.menu.machineSlotCount();
    }
 }

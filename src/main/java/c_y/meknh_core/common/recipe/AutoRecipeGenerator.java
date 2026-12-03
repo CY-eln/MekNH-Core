@@ -124,7 +124,7 @@ public final class AutoRecipeGenerator {
         String path = prefixId.getPath();
         Map<String, TagKey<Item>> found = new TreeMap<>();
         for (Item item : BuiltInRegistries.ITEM) {
-            for (TagKey<Item> tag : item.builtInRegistryHolder().tags().toList()) {
+            for (TagKey<Item> tag : BuiltInRegistries.ITEM.wrapAsHolder(item).tags().toList()) {
                 ResourceLocation id = tag.location();
                 if (!id.getNamespace().equals(namespace) || !id.getPath().startsWith(path + "/")) {
                     continue;

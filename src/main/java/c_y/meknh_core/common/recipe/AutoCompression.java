@@ -393,7 +393,7 @@ public final class AutoCompression {
         if (output.equals(BuiltInRegistries.ITEM.getKey(item))) {
             return true;
         }
-        for (TagKey<Item> tag : item.builtInRegistryHolder().tags().toList()) {
+        for (TagKey<Item> tag : BuiltInRegistries.ITEM.wrapAsHolder(item).tags().toList()) {
             if (tag.location().equals(output)) {
                 return true;
             }
@@ -407,7 +407,7 @@ public final class AutoCompression {
     }
 
     private static boolean isCompressionTarget(Item result, Set<Item> inputs, Map<Item, Set<Item>> decompression) {
-        for (TagKey<Item> tag : result.builtInRegistryHolder().tags().toList()) {
+        for (TagKey<Item> tag : BuiltInRegistries.ITEM.wrapAsHolder(result).tags().toList()) {
             if (tag.location().getPath().startsWith("storage_blocks")) {
                 return true;
             }
