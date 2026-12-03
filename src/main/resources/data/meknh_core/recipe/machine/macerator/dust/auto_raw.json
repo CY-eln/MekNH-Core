@@ -6,9 +6,9 @@
   "time": "10s",
   "energy": 0.25,
   "input": [
-    { "type": "tag", "tag": "c:raws", "count": 3 }
+    { "type": "tag", "tag": "c:raw_materials", "count": 3 }
   ],
   "output": [
-    { "type": "tag", "tag": "c:dusts", "count": 2 }
+    { "type": "tag", "tag": "c:dusts", "count": 4 }
   ]
 }

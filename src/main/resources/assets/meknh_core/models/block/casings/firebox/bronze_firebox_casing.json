@@ -1,6 +1,4 @@
 {
-  "loader": "ctm:ctm",
-  "ctm_version": 1,
   "parent": "minecraft:block/block",
   "textures": {
     "particle": "meknh_core:block/casings/firebox/bronze_firebox_casing",

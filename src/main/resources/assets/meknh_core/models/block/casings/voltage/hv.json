@@ -1,0 +1,8 @@
+{
+  "parent": "minecraft:block/cube_bottom_top",
+  "textures": {
+    "side": "meknh_core:block/casings/voltage/hv/side",
+    "top": "meknh_core:block/casings/voltage/hv/top",
+    "bottom": "meknh_core:block/casings/voltage/hv/bottom"
+  }
+}

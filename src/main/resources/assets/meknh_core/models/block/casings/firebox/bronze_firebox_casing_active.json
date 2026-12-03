@@ -1,6 +1,4 @@
 {
-  "loader": "ctm:ctm",
-  "ctm_version": 1,
   "parent": "minecraft:block/block",
   "render_type": "minecraft:cutout",
   "textures": {

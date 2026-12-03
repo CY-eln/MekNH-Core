@@ -48,9 +48,9 @@ public final class WrenchInteractions {
         ItemStack stack = event.getItemStack();
         BlockState state = level.getBlockState(event.getPos());
 
-        // 1) 配置模式 + 潜行：仓室换覆盖面（覆盖层所在面即吸入/弹出口）。
-        if (state.getBlock() instanceof MultiblockPartBlock && player.isShiftKeyDown()
-                && MultiblockPartBlock.isFaceConfigMode(stack)) {
+        // 1) 配置器旋转模式 + 潜行：仓室 / 机器外壳换覆盖面（覆盖层所在面即吸入/弹出口）。
+        if (player.isShiftKeyDown() && MultiblockPartBlock.isFaceConfigMode(stack)
+                && isFaceRotatable(state)) {
             Direction face = event.getHitVec().getDirection();
             if (state.getValue(MultiblockPartBlock.FACING) != face) {
                 level.setBlockAndUpdate(event.getPos(), state.setValue(MultiblockPartBlock.FACING, face));
@@ -70,6 +70,17 @@ public final class WrenchInteractions {
             WrenchDismantle.tryDismantle(level, event.getPos(), player, stack);
             consumeOnServer(event);
         }
+    }
+
+    /**
+     * 是否支持「换覆盖面」：多方块仓室与机器外壳共用同一套 {@code FACING} 语义。
+     */
+    private static boolean isFaceRotatable(BlockState state) {
+        if (!state.hasProperty(MultiblockPartBlock.FACING)) {
+            return false;
+        }
+        return state.getBlock() instanceof MultiblockPartBlock
+                || state.getBlock() instanceof c_y.meknh_core.common.hull.MachineHullBlock;
     }
 
     /**

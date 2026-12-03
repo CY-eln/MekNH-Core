@@ -16,10 +16,10 @@
   ],
   "组成": {
     "F": ["meknh_core:bronze_firebox_casing",
-      {"allow": ["part:item_input", "part:item_output", "part:steam_input"]}],
+      {"allow": ["part:steam_item_input", "part:steam_item_output", "part:steam_input"]}],
     "G": ["mekanism:structural_glass"],
     "P": ["meknh_core:bronze_pipe_casing"],
     "B": ["meknh_core:steam_machine_casing",
-      {"allow": ["part:item_input", "part:item_output", "part:steam_input"]}]
+      {"allow": ["part:steam_item_input", "part:steam_item_output", "part:steam_input"]}]
   }
 }

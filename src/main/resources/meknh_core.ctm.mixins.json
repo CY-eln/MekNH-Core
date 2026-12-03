@@ -5,7 +5,11 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [],
   "client": [
-    "ConnectionCheckMixin"
+    "ConnectionCheckMixin",
+    "TextureCTMMixin",
+    "TextureCustomCTMMixin",
+    "TextureContextCTMMixin",
+    "TextureContextCustomCTMMixin"
   ],
   "server": [],
   "injectors": {

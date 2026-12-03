@@ -539,7 +539,9 @@ public final class MachineModelResources {
             // 焦炉仓使用焦炉砖外壳。
             return COKE_BRICKS;
         }
-        if (type == c_y.meknh_core.api.multiblock.MultiblockPartType.STEAM_INPUT) {
+        if (type == c_y.meknh_core.api.multiblock.MultiblockPartType.STEAM_INPUT ||
+                type == c_y.meknh_core.api.multiblock.MultiblockPartType.STEAM_ITEM_INPUT ||
+                type == c_y.meknh_core.api.multiblock.MultiblockPartType.STEAM_ITEM_OUTPUT) {
             // GT steam_input_hatch 使用 casings/steam/bronze 外壳。
             return "meknh_core:block/casings/steam/bronze";
         }
@@ -570,8 +572,8 @@ public final class MachineModelResources {
         int visualAmp = amp == 2 ? 1 : amp;
         String energy = "overlay_energy_" + visualAmp + "a_";
         return switch (type) {
-            case ITEM_INPUT -> new PartVisual(base + "overlay_item_hatch_input", ringIn, null, true);
-            case ITEM_OUTPUT -> new PartVisual(base + "overlay_item_hatch_output", ringOut, null, true);
+            case ITEM_INPUT, STEAM_ITEM_INPUT -> new PartVisual(base + "overlay_item_hatch_input", ringIn, null, true);
+            case ITEM_OUTPUT, STEAM_ITEM_OUTPUT -> new PartVisual(base + "overlay_item_hatch_output", ringOut, null, true);
             case FLUID_INPUT -> new PartVisual(base + "overlay_fluid_hatch_input", ringIn, null, true);
             case FLUID_OUTPUT -> new PartVisual(base + "overlay_fluid_hatch_output", ringOut, null, true);
             case STEAM_INPUT -> new PartVisual("meknh_core:block/cover/pump", null, null, false);

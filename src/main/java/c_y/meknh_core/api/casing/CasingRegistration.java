@@ -5,6 +5,10 @@ import c_y.meknh_core.common.casing.FireboxCasingBlock;
 import c_y.meknh_core.common.casing.PumpFacingBlock;
 import c_y.meknh_core.common.casing.PrimitivePumpControllerBlock;
 import c_y.meknh_core.api.multiblock.MultiblockRegistration;
+import c_y.meknh_core.common.data.voltage.VoltageTier;
+import java.util.Collection;
+import java.util.EnumMap;
+import java.util.Map;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -60,6 +64,32 @@ public final class CasingRegistration {
                     .strength(5.0F, 6.0F)
                     .requiresCorrectToolForDrops()
                     .sound(SoundType.METAL)));
+
+    /**
+     * 电压机器外壳：{@code ulv_machine_casing} ~ {@code iv_machine_casing}，ID 与 GTCEu 一致。
+     *
+     * <p>六个等级的贴图都在 {@code textures/block/casings/voltage/<电压>/{side,top,bottom}.png}，
+     * 所以这里统一批量注册，不逐个手写。顺序与 {@link VoltageTier} 一致（ULV 在最前）。</p>
+     */
+    private static final Map<VoltageTier, DeferredBlock<Block>> MACHINE_CASINGS =
+            new EnumMap<>(VoltageTier.class);
+    private static final Map<VoltageTier, DeferredItem<BlockItem>> MACHINE_CASING_ITEMS =
+            new EnumMap<>(VoltageTier.class);
+
+    static {
+        for (VoltageTier tier : VoltageTier.values()) {
+            String path = machineCasingPath(tier);
+            DeferredBlock<Block> casing = BLOCKS.register(path,
+                    () -> new Block(BlockBehaviour.Properties.of()
+                            .strength(5.0F, 6.0F)
+                            .requiresCorrectToolForDrops()
+                            .sound(SoundType.METAL)));
+            MACHINE_CASINGS.put(tier, casing);
+            MACHINE_CASING_ITEMS.put(tier, ITEMS.registerItem(path,
+                    properties -> new c_y.meknh_core.common.item.VoltageBlockItem(casing.get(), properties, tier,
+                            "block.meknh_core.machine_casing.description", -1)));
+        }
+    }
 
     /** 锻铁砖壁外壳（对应 GT 的 {@code gtceu:wrought_iron_brick_casing}）。 */
     public static final DeferredBlock<Block> WROUGHT_IRON_BRICK_CASING = BLOCKS.register("wrought_iron_brick_casing",
@@ -158,6 +188,34 @@ public final class CasingRegistration {
     private CasingRegistration() {
     }
 
+    /**
+     * 电压机器外壳的注册路径，例如 {@code lv_machine_casing}。
+     */
+    public static String machineCasingPath(VoltageTier tier) {
+        return tier.getSerializedName() + "_machine_casing";
+    }
+
+    /**
+     * 某个电压等级的机器外壳方块；未知等级返回 {@code null}。
+     */
+    public static DeferredBlock<Block> machineCasing(VoltageTier tier) {
+        return MACHINE_CASINGS.get(tier);
+    }
+
+    /**
+     * 某个电压等级的机器外壳物品；未知等级返回 {@code null}。
+     */
+    public static DeferredItem<BlockItem> machineCasingItem(VoltageTier tier) {
+        return MACHINE_CASING_ITEMS.get(tier);
+    }
+
+    /**
+     * 全部电压等级（ULV..IV）的机器外壳方块，顺序与 {@link VoltageTier} 一致。
+     */
+    public static Collection<DeferredBlock<Block>> machineCasings() {
+        return MACHINE_CASINGS.values();
+    }
+
     public static synchronized void initialize(IEventBus bus) {
         if (initialized) {
             return;
@@ -176,6 +234,9 @@ public final class CasingRegistration {
             event.accept(BRONZE_PIPE_CASING_ITEM.get());
             event.accept(BRONZE_FRAME_ITEM.get());
             event.accept(BRONZE_GEARBOX_ITEM.get());
+            for (DeferredItem<BlockItem> casing : MACHINE_CASING_ITEMS.values()) {
+                event.accept(casing.get());
+            }
             event.accept(WROUGHT_IRON_BRICK_CASING_ITEM.get());
             event.accept(BRONZE_FIREBOX_CASING_ITEM.get());
             event.accept(PRIMITIVE_PUMP_ITEM.get());

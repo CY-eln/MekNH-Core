@@ -2,13 +2,14 @@
   "type": "minecraft:crafting_shaped",
   "category": "misc",
   "pattern": [
-    "BBB",
-    "BMB",
-    "BBB"
+    "BGB",
+    "BXB",
+    "BGB"
   ],
   "key": {
-    "B": {"item": "meknh_core:bronze_brick_casing"},
-    "M": {"item": "meknh_core:lp_steam_macerator"}
+    "B": {"item": "meknh_core:steam_machine_casing"},
+    "X": {"item": "meknh_core:lp_steam_macerator"},
+    "G": {"tag": "c:gears/bronze"}
   },
   "result": {
     "id": "meknh_core:steam_macerator",

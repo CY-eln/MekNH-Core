@@ -897,7 +897,7 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
                 continue;
             }
             switch (partEntity.partType()) {
-                case ITEM_INPUT -> {
+                case ITEM_INPUT, STEAM_ITEM_INPUT -> {
                     if (partEntity.items() != null) {
                         itemInputs.add(partEntity.items());
                     }
@@ -929,7 +929,7 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
                 break;
             }
             if (part instanceof MultiblockPartBlockEntity partEntity
-                    && partEntity.partType() == MultiblockPartType.ITEM_OUTPUT
+                    && (partEntity.partType() == MultiblockPartType.ITEM_OUTPUT || partEntity.partType() == MultiblockPartType.STEAM_ITEM_OUTPUT)
                     && partEntity.items() != null) {
                 int inserted = partEntity.items().insertOutput(stack.copyWithCount(remaining), simulate);
                 remaining -= inserted;

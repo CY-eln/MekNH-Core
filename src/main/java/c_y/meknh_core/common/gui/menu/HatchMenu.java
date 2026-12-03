@@ -88,7 +88,9 @@ public class HatchMenu extends AbstractContainerMenu {
         this.part = part;
         this.partType = part.partType();
         this.bus = this.partType == MultiblockPartType.ITEM_INPUT
-                || this.partType == MultiblockPartType.ITEM_OUTPUT;
+                || this.partType == MultiblockPartType.ITEM_OUTPUT
+                || this.partType == MultiblockPartType.STEAM_ITEM_INPUT
+                || this.partType == MultiblockPartType.STEAM_ITEM_OUTPUT;
         int handlerSlots = part.items() == null ? 0 : part.items().getSlots();
         // 槽位数由服务端写进缓冲区，客户端不再自行推断，避免容器同步包索引错位。
         this.machineSlots = Math.min(requestedSlots, handlerSlots);

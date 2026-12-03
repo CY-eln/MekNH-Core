@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PGP",
+    "PFP",
+    "PGP"
+  ],
+  "key": {
+    "P": {"tag": "c:plates/bronze"},
+    "G": {"item": "meknh_core:bronze_fluid_pipe"},
+    "F": {"item": "mekanism:basic_fluid_tank"}
+  },
+  "result": {
+    "id": "meknh_core:steam_input_hatch",
+    "count": 1
+  }
+}

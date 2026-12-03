@@ -63,6 +63,9 @@ public class MekNHCore {
         // 格雷风格外壳：蒸汽机器外壳 / 青铜燃烧室外壳
         c_y.meknh_core.api.casing.CasingRegistration.initialize(modEventBus);
 
+        // 机器外壳（ulv..iv_machine_hull）：带内部 FE 缓存，作为仓室的原材料
+        c_y.meknh_core.common.hull.MachineHullRegistration.initialize(modEventBus);
+
         // 焦炉：焦炉砖 + 焦炉控制器 GUI + 焦炉仓（仓室在 MultiblockRegistration 里注册）
         c_y.meknh_core.common.coke.CokeOvenRegistration.initialize(modEventBus);
         c_y.meknh_core.common.blast.PrimitiveBlastFurnaceRegistration.initialize(modEventBus);

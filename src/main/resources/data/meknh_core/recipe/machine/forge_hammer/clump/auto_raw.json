@@ -6,9 +6,9 @@
   "time": "10s",
   "energy": 0.25,
   "input": [
-    { "type": "tag", "tag": "c:raws", "count": 1 }
+    { "type": "tag", "tag": "c:raw_materials", "count": 3 }
   ],
   "output": [
-    { "type": "tag", "tag": "c:clumps", "count": 1 }
+    { "type": "tag", "tag": "c:clumps", "count": 4 }
   ]
 }

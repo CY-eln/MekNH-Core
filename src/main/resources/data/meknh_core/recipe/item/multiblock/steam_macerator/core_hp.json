@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "BGB",
+    "BXB",
+    "BGB"
+  ],
+  "key": {
+    "B": {"item": "meknh_core:steam_machine_casing"},
+    "X": {"item": "meknh_core:hp_steam_macerator"},
+    "G": {"tag": "c:gears/bronze"}
+  },
+  "result": {
+    "id": "meknh_core:steam_macerator",
+    "count": 1
+  }
+}

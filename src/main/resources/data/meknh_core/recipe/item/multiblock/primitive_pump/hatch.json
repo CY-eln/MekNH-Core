@@ -2,13 +2,14 @@
   "type": "minecraft:crafting_shaped",
   "category": "misc",
   "pattern": [
-    "WFW",
+    "WWW",
+    "WGW",
     "SSS"
   ],
   "key": {
     "W": {"item": "meknh_core:treated_wood_planks"},
     "S": {"item": "minecraft:cobblestone_slab"},
-    "F": {"item": "mekanism:basic_fluid_tank"}
+    "G": {"item": "meknh_core:wood_fluid_pipe"}
   },
   "result": {
     "id": "meknh_core:pump_hatch",

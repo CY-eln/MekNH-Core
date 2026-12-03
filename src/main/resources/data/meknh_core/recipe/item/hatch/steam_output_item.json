@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "B",
+    "X"
+  ],
+  "key": {
+    "X": {"item": "minecraft:chest"},
+    "B": {"item": "meknh_core:bronze_machine_casing"}
+  },
+  "result": {
+    "id": "meknh_core:steam_item_output_hatch",
+    "count": 1
+  }
+}

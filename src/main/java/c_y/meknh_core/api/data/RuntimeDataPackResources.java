@@ -13,7 +13,8 @@ import net.minecraft.server.packs.resources.IoSupplier;
 import org.jetbrains.annotations.Nullable;
 
 /**
- * 把 {@link RuntimeLootTables} 与 {@link RuntimeBlockTags} 生成的战利品表 / 挖掘标签包成服务端数据包。
+ * 把 {@link RuntimeLootTables}、{@link RuntimeBlockTags} 与 {@link RuntimeRecipes}
+ * 生成的战利品表 / 挖掘标签 / 转换配方包成服务端数据包。
  */
 public final class RuntimeDataPackResources implements PackResources {
 
@@ -24,6 +25,7 @@ public final class RuntimeDataPackResources implements PackResources {
         this.location = location;
         Map<ResourceLocation, byte[]> merged = new java.util.LinkedHashMap<>(RuntimeLootTables.build());
         merged.putAll(RuntimeBlockTags.build());
+        merged.putAll(RuntimeRecipes.build());
         this.resources = merged;
     }
 

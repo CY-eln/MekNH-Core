@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "RRR",
+    "R R",
+    "RRR"
+  ],
+  "key": {
+    "R": {"tag": "c:rods/bronze"}
+  },
+  "result": {
+    "id": "meknh_core:bronze_frame",
+    "count": 2
+  }
+}
