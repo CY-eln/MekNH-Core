@@ -10,5 +10,6 @@
   ],
   "output": [
     { "type": "tag", "tag": "c:dusts", "count": 1 }
-  ]
+  ],
+  "blacklist": ["extendedae:entro_ingot"]
 }

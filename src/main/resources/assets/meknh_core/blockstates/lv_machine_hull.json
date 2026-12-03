@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "meknh_core:block/hull/lv"
+    },
+    "facing=east": {
+      "model": "meknh_core:block/hull/lv",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "meknh_core:block/hull/lv",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "meknh_core:block/hull/lv",
+      "y": 270
+    },
+    "facing=up": {
+      "model": "meknh_core:block/hull/lv",
+      "x": -90
+    },
+    "facing=down": {
+      "model": "meknh_core:block/hull/lv",
+      "x": 90
+    }
+  }
+}

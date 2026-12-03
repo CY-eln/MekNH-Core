@@ -117,7 +117,7 @@ public final class MultiblockStructure {
 
         boolean test(Block block) {
             if (this.tag != null) {
-                return block.builtInRegistryHolder().is(this.tag);
+                return block.defaultBlockState().is(this.tag);
             }
             return this.id != null && BuiltInRegistries.BLOCK.getKey(block).equals(this.id);
         }

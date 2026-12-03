@@ -28,6 +28,11 @@ public enum MultiblockPartType {
     /** 蒸汽输入仓：只接受 {@code mekanism:steam}，蒸汽多方块用它当能源仓。 */
     STEAM_INPUT("steam_input", true, false),
 
+    /** 蒸汽输入总线：蒸汽多方块专用的 4 槽位物品输入仓（青铜外壳 + 物品总线覆盖层）。 */
+    STEAM_ITEM_INPUT("steam_item_input", true, false),
+    /** 蒸汽输出总线：蒸汽多方块专用的 4 槽位物品输出仓（青铜外壳 + 物品总线覆盖层）。 */
+    STEAM_ITEM_OUTPUT("steam_item_output", false, true),
+
     /** 能量输入仓：外部只能输入 FE，控制器每 tick 扣除。 */
     ENERGY_INPUT("energy_input", true, false),
     /** 能量输出仓：预留给发电机类多方块，当前内核不主动输出。 */

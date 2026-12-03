@@ -79,9 +79,9 @@ public class MachineMenu extends AbstractContainerMenu {
       this.machine = machine;
       this.definition = machine == null ? null : machine.definition();
       this.level = machine == null ? null : machine.machineLevel();
-      this.data = (ContainerData)(machine != null && !playerInventory.player.level().isClientSide()
+      this.data = machine != null && !playerInventory.player.level().isClientSide()
          ? new MachineMenu.MachineData(machine)
-         : new SimpleContainerData(54));
+         : new SimpleContainerData(54);
       int inputSlots = this.definition == null ? 0 : this.definition.itemInputSlots();
       int outputSlots = this.definition == null ? 0 : this.definition.itemOutputSlots();
       this.inputSlotCount = inputSlots;
@@ -267,7 +267,7 @@ public class MachineMenu extends AbstractContainerMenu {
    }
 
    public ItemStack quickMoveStack(Player player, int index) {
-      Slot slot = (Slot)this.slots.get(index);
+      Slot slot = this.slots.get(index);
       if (slot != null && slot.hasItem()) {
          ItemStack stack = slot.getItem();
          ItemStack original = stack.copy();

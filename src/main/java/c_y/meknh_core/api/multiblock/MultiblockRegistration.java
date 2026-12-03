@@ -4,7 +4,6 @@ import c_y.meknh_core.MekNHCore;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.common.data.voltage.VoltageTier;
 import c_y.meknh_core.common.machine.steam.SteamVariant;
-import c_y.meknh_core.decor.description.MachineNames;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -347,7 +346,9 @@ public final class MultiblockRegistration {
     private static void registerHatches() {
         for (MultiblockPartType type : MultiblockPartType.values()) {
             if (type == MultiblockPartType.STEAM_INPUT || type == MultiblockPartType.COKE_OVEN_HATCH
-                    || type == MultiblockPartType.PUMP_HATCH) {
+                    || type == MultiblockPartType.PUMP_HATCH
+                    || type == MultiblockPartType.STEAM_ITEM_INPUT
+                    || type == MultiblockPartType.STEAM_ITEM_OUTPUT) {
                 continue;
             }
             // 能量仓只有电力版本；物品/流体仓额外提供 ULV（蒸汽）版本。
@@ -399,8 +400,47 @@ public final class MultiblockRegistration {
             PART_TYPES.add(new PartTypeEntry(type, holder));
         }
         registerSteamHatch();
+        registerSteamItemHatch(MultiblockPartType.STEAM_ITEM_INPUT, "steam_item_input_hatch");
+        registerSteamItemHatch(MultiblockPartType.STEAM_ITEM_OUTPUT, "steam_item_output_hatch");
         registerCokeOvenHatch();
         registerPumpHatch();
+    }
+
+    /**
+     * 蒸汽物品总线：蒸汽多方块专用的 4 槽位物品仓。
+     *
+     * <p>ID 固定为 {@code steam_item_input_hatch} / {@code steam_item_output_hatch}，
+     * 不带电压前缀——蒸汽多方块不分电压等级，低压/高压由控制器决定。</p>
+     */
+    private static void registerSteamItemHatch(MultiblockPartType type, String path) {
+        MachineLevel level = MachineLevel.steam(SteamVariant.LOW);
+        DeferredBlock<MultiblockPartBlock> block = BLOCKS.registerBlock(
+                path,
+                properties -> new MultiblockPartBlock(properties, type, level),
+                BlockBehaviour.Properties.of().strength(4.0F, 6.0F).requiresCorrectToolForDrops().sound(SoundType.METAL)
+        );
+        DeferredItem<MultiblockBlockItem> item = ITEMS.registerItem(
+                path,
+                properties -> new MultiblockBlockItem(block.get(), properties)
+        );
+        ALL_ITEMS.add(item);
+        PART_BLOCK_INFOS.add(new PartBlockInfo(block.getId(), level, type, 2));
+        PART_BLOCK_HOLDERS.put(type, List.of(block));
+
+        DeferredHolder<BlockEntityType<?>, BlockEntityType<MultiblockPartBlockEntity>> holder =
+                BLOCK_ENTITIES.register(path, () -> BlockEntityType.Builder.of(
+                        (pos, state) -> {
+                            if (state.getBlock() instanceof MultiblockPartBlock part) {
+                                return new MultiblockPartBlockEntity(
+                                        getPartBlockEntityType(type), pos, state,
+                                        part.partType(), part.level());
+                            }
+                            throw new IllegalStateException("Block " + state.getBlock()
+                                    + " is not " + path);
+                        },
+                        block.get()
+                ).build(null));
+        PART_TYPES.add(new PartTypeEntry(type, holder));
     }
 
     /**
@@ -567,7 +607,7 @@ public final class MultiblockRegistration {
             BlockEntityType<MultiblockPartBlockEntity> type = entry.holder().get();
             c_y.meknh_core.common.security.SecurityCapabilities.register(event, type);
             switch (entry.type()) {
-                case ITEM_INPUT, ITEM_OUTPUT -> event.registerBlockEntity(
+                case ITEM_INPUT, ITEM_OUTPUT, STEAM_ITEM_INPUT, STEAM_ITEM_OUTPUT -> event.registerBlockEntity(
                         net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK,
                         type,
                         (blockEntity, side) -> blockEntity.externalItemHandler());

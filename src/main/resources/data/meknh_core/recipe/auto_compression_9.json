@@ -5,23 +5,27 @@
   "level": "ULV",
   "time": "5s",
   "energy": 0.25,
-  "blacklist": [
-    "minecraft:coal",
-    "minecraft:charcoal",
-    "minecraft:redstone"
-  ],
-  "whitelist": [
-    "#c:ingots",
-    "#c:nuggets",
-    "#c:gems"
-  ],
+  "input": {
+    "blacklist": [
+      "minecraft:coal",
+      "minecraft:charcoal",
+      "minecraft:redstone"
+    ],
+    "whitelist": [
+      "#c:ingots",
+      "#c:nuggets",
+      "#c:gems"
+    ]
+  },
   "decompress": [
     { "output": "#c:ingots", "machine": "meknh_core:forge_hammer" },
     { "output": "#c:nuggets", "machine": "meknh_core:macerator" },
     { "output": "meknh_core:any", "machine": "meknh_core:macerator" }
   ],
-  "decompress_blacklist": [
-    "minecraft:coal",
-    "minecraft:charcoal"
-  ]
+  "decompress_input": {
+    "blacklist": [
+      "extendedae:entro_block",
+      "minecraft:waxed_copper_block"
+    ]
+  }
 }

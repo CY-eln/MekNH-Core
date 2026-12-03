@@ -38,7 +38,8 @@ import net.minecraft.world.item.crafting.ShapelessRecipe;
  *     <li>{@code counts} + {@code machine}：压缩方向（4 = 2×2，9 = 3×3）；</li>
  *     <li>{@code decompress}：解压规则列表，{@code output} 命中（物品 id 或标签）就交给对应机器，
  *         例如 {@code #c:ingots} → 锻造锤、{@code #c:nuggets} → 研磨机；</li>
- *     <li>{@code blacklist}/{@code whitelist}：材料过滤，和压缩方向共用；</li>
+ *     <li>黑白名单按方向 + 输入/输出分成四组：{@code input}（压缩的材料）、{@code output}（压出的方块）、
+ *         {@code decompress_input}（被拆的方块）、{@code decompress_output}（拆出的材料）；</li>
  *     <li>机器已有同样输入输出的配方时只移除手搓，没有就按配置参数合成一条。</li>
  * </ul>
  */
@@ -152,6 +153,7 @@ public final class AutoCompression {
             if (decompress != null) {
                 AppliedDecompress applied = applyDecompress(configs, decompress, reverseBlocks);
                 if (applied == null) {
+                    // 黑名单只拦机器配方：手搓解压照旧保留（能手动压，就该能手动拆）。
                     kept.add(holder);
                     continue;
                 }
@@ -207,25 +209,24 @@ public final class AutoCompression {
             if (!config.counts().contains(compression.count())) {
                 continue;
             }
-            Set<Item> excluded = filterItems(config.blacklist());
-            if (excluded.contains(compression.result().getItem())) {
-                // 黑名单也可以写产物（比如 minecraft:iron_trapdoor），命中就不接管
+            // 压缩方向：input = 送进去的材料，output = 压出来的方块。
+            if (filterAllowed(config.output().blacklist(), List.of(compression.result().getItem())).isEmpty()) {
+                // 产物被 output 黑名单排除
                 continue;
             }
-            List<Item> allowed = new ArrayList<>();
-            for (Item item : compression.items()) {
-                if (!excluded.contains(item)) {
-                    allowed.add(item);
-                }
-            }
+            List<Item> allowed = filterAllowed(config.input().blacklist(), compression.items());
             if (allowed.isEmpty()) {
                 continue;
             }
-            if (!whitelistMatches(config.whitelist(), compression.items())) {
+            if (!whitelistMatches(config.input().whitelist(), compression.items())) {
                 continue;
             }
-            if (config.whitelist().isEmpty() && !compression.storageLike()) {
-                // 没写白名单时才用“存储块/可拆回/建筑分类”兜底，避免误伤工作台这类 2×2 配方
+            if (!whitelistMatches(config.output().whitelist(), List.of(compression.result().getItem()))) {
+                continue;
+            }
+            if (config.input().whitelist().isEmpty() && config.output().whitelist().isEmpty()
+                    && !compression.storageLike()) {
+                // 两份白名单都没写时才用“存储块/可拆回/建筑分类”兜底，避免误伤工作台这类 2×2 配方
                 continue;
             }
             return new AppliedCompression(config, ingredientOf(allowed, compression), allowed);
@@ -330,19 +331,23 @@ public final class AutoCompression {
                     // 通配规则只接管“确实是某条压缩配方逆配方”的解压，避免原木→木板之类被误删
                     continue;
                 }
-                // 解压方向按“产出的材料”过滤：软材料（骨粉/竹/黏液/红石等）不限制手搓；
-                // 解压可以用自己的 decompress_blacklist/whitelist 覆盖压缩方向的黑白名单
-                List<ResourceLocation> decompressBlacklist = config.decompressBlacklist().orElse(config.blacklist());
-                List<ResourceLocation> decompressWhitelist = config.decompressWhitelist().orElse(config.whitelist());
+                // 解压方向：input = 被拆的方块，output = 拆出来的材料。
                 List<Item> material = List.of(decompress.result().getItem());
-                if (filterAllowed(decompressBlacklist, material).isEmpty()) {
+                // 材料被压缩黑名单点名 → 机器侧也不接管（手搓解压照旧保留）。
+                if (filterAllowed(config.input().blacklist(), material).isEmpty()) {
                     continue;
                 }
-                if (!whitelistMatches(decompressWhitelist, material)) {
+                if (filterAllowed(config.decompressOutput().blacklist(), material).isEmpty()) {
                     continue;
                 }
-                List<Item> allowed = filterAllowed(decompressBlacklist, decompress.items());
+                if (!whitelistMatches(config.decompressOutput().whitelist(), material)) {
+                    continue;
+                }
+                List<Item> allowed = filterAllowed(config.decompressInput().blacklist(), decompress.items());
                 if (allowed.isEmpty()) {
+                    continue;
+                }
+                if (!whitelistMatches(config.decompressInput().whitelist(), decompress.items())) {
                     continue;
                 }
                 return new AppliedDecompress(rule, config, allowed, decompress.result());
@@ -388,7 +393,7 @@ public final class AutoCompression {
         if (output.equals(BuiltInRegistries.ITEM.getKey(item))) {
             return true;
         }
-        for (TagKey<Item> tag : item.builtInRegistryHolder().tags().toList()) {
+        for (TagKey<Item> tag : BuiltInRegistries.ITEM.wrapAsHolder(item).tags().toList()) {
             if (tag.location().equals(output)) {
                 return true;
             }
@@ -402,7 +407,7 @@ public final class AutoCompression {
     }
 
     private static boolean isCompressionTarget(Item result, Set<Item> inputs, Map<Item, Set<Item>> decompression) {
-        for (TagKey<Item> tag : result.builtInRegistryHolder().tags().toList()) {
+        for (TagKey<Item> tag : BuiltInRegistries.ITEM.wrapAsHolder(result).tags().toList()) {
             if (tag.location().getPath().startsWith("storage_blocks")) {
                 return true;
             }
@@ -561,12 +566,27 @@ public final class AutoCompression {
             if (!config.counts().contains(compression.count())) {
                 continue;
             }
-            List<ResourceLocation> blacklist = config.decompressBlacklist().orElse(config.blacklist());
-            List<ResourceLocation> whitelist = config.decompressWhitelist().orElse(config.whitelist());
-            if (filterAllowed(blacklist, compression.items()).isEmpty()) {
+            // 先确认这份配置真的接管了这个材料（input 名单）：被排除的材料不该再有反向解压，
+            // 否则「压缩被禁了、解压却还在」看起来就像黑名单没生效。
+            if (filterAllowed(config.input().blacklist(), compression.items()).isEmpty()) {
                 continue;
             }
-            if (!whitelistMatches(whitelist, compression.items())) {
+            if (!whitelistMatches(config.input().whitelist(), compression.items())) {
+                continue;
+            }
+            // 没有手搓反配方时，直接用压缩关系补机器解压：input 是被拆的方块，output 是拆出来的材料。
+            if (filterAllowed(config.decompressInput().blacklist(),
+                    List.of(compression.result().getItem())).isEmpty()) {
+                continue;
+            }
+            if (!whitelistMatches(config.decompressInput().whitelist(),
+                    List.of(compression.result().getItem()))) {
+                continue;
+            }
+            if (filterAllowed(config.decompressOutput().blacklist(), compression.items()).isEmpty()) {
+                continue;
+            }
+            if (!whitelistMatches(config.decompressOutput().whitelist(), compression.items())) {
                 continue;
             }
             for (AutoCompressionRecipe.DecompressRule rule : config.decompress()) {
@@ -578,7 +598,9 @@ public final class AutoCompression {
                     }
                 }
                 if (matches) {
-                    return new AppliedDecompress(rule, config, filterAllowed(blacklist, compression.items()),
+                    // 这里 inputItems 存的是「拆出来的材料」，方块由 result 带出（与上面的合成逻辑一致）。
+                    return new AppliedDecompress(rule, config,
+                            filterAllowed(config.decompressOutput().blacklist(), compression.items()),
                             compression.result());
                 }
             }

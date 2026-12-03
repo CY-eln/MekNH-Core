@@ -1,6 +1,7 @@
 package c_y.meknh_core.api.data;
 
 import c_y.meknh_core.MekNHCore;
+import c_y.meknh_core.api.casing.CasingRegistration;
 import c_y.meknh_core.api.generator.boiler.BoilerRegistration;
 import c_y.meknh_core.api.machine.MachineRegistration;
 import c_y.meknh_core.api.machine.MachineVariant;
@@ -11,6 +12,8 @@ import c_y.meknh_core.common.pipe.FePipeDefinition;
 import c_y.meknh_core.common.pipe.FePipeRegistration;
 import c_y.meknh_core.common.pipe.MekPipeDefinition;
 import c_y.meknh_core.common.pipe.MekPipeRegistration;
+import c_y.meknh_core.common.hull.MachineHullRegistration;
+import c_y.meknh_core.common.data.voltage.VoltageTier;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.logging.LogUtils;
@@ -50,7 +53,6 @@ public final class RuntimeBlockTags {
             "coke_oven_bricks",
             "primitive_blast_furnace_bricks"
     };
-
     private RuntimeBlockTags() {
     }
 
@@ -63,6 +65,15 @@ public final class RuntimeBlockTags {
         Set<String> metal = new LinkedHashSet<>();
         for (String path : STATIC_METAL) {
             metal.add(path);
+        }
+        // 电压机器外壳（ulv..iv_machine_casing）由 CasingRegistration 批量注册，这里跟着等级表生成，
+        // 避免新增等级时漏掉标签（漏了就是“挖了不掉”）。
+        for (VoltageTier tier : VoltageTier.values()) {
+            metal.add(CasingRegistration.machineCasingPath(tier));
+        }
+        // 机器外壳（ulv..iv_machine_hull）也是金属方块，同样按等级表生成。
+        for (VoltageTier tier : VoltageTier.values()) {
+            metal.add(MachineHullRegistration.path(tier));
         }
         for (MachineVariant variant : MachineRegistration.variants()) {
             metal.add(variant.path());

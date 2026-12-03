@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PRP",
+    "RXR",
+    "PRP"
+  ],
+  "key": {
+    "R": {"tag": "c:rods/bronze"},
+    "P": {"tag": "c:plates/bronze"},
+    "X": {"item": "meknh_core:bronze_frame"}
+  },
+  "result": {
+    "id": "meknh_core:bronze_firebox_casing",
+    "count": 2
+  }
+}

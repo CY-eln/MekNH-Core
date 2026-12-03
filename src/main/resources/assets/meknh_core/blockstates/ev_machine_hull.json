@@ -1,0 +1,27 @@
+{
+  "variants": {
+    "facing=north": {
+      "model": "meknh_core:block/hull/ev"
+    },
+    "facing=east": {
+      "model": "meknh_core:block/hull/ev",
+      "y": 90
+    },
+    "facing=south": {
+      "model": "meknh_core:block/hull/ev",
+      "y": 180
+    },
+    "facing=west": {
+      "model": "meknh_core:block/hull/ev",
+      "y": 270
+    },
+    "facing=up": {
+      "model": "meknh_core:block/hull/ev",
+      "x": -90
+    },
+    "facing=down": {
+      "model": "meknh_core:block/hull/ev",
+      "x": 90
+    }
+  }
+}

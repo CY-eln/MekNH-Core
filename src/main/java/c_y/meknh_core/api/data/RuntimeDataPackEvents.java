@@ -18,7 +18,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.AddPackFindersEvent;
 
 /**
- * 把运行时生成的数据包（战利品表）挂到服务端数据包列表最上层。
+ * 把运行时生成的数据包（战利品表 / 挖掘标签 / 仓室转换配方）挂到服务端数据包列表最上层。
  *
  * <p>攻击/破坏方块走的是服务端战利品表，所以这份包必须是 {@link PackType#SERVER_DATA}，
  * 客户端单独启动时也要注册（单人游戏内置服务端靠它）。</p>
@@ -40,7 +40,7 @@ public final class RuntimeDataPackEvents {
         event.addRepositorySource(consumer -> {
             PackLocationInfo info = new PackLocationInfo(
                     PACK_ID,
-                    Component.literal("MekNH Core Generated Loot Tables"),
+                    Component.literal("MekNH Core Generated Data"),
                     PackSource.BUILT_IN,
                     Optional.empty()
             );
@@ -56,7 +56,7 @@ public final class RuntimeDataPackEvents {
                 }
             };
             Pack.Metadata metadata = new Pack.Metadata(
-                    Component.literal("Runtime generated loot tables for data-driven machines"),
+                    Component.literal("Runtime generated loot tables, mining tags and hatch conversion recipes"),
                     PackCompatibility.COMPATIBLE,
                     FeatureFlagSet.of(),
                     List.of(),

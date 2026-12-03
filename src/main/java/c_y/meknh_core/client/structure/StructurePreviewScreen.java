@@ -22,7 +22,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
-import org.appliedenergistics.yoga.YogaPositionType;
+import dev.vfyjxf.taffy.style.TaffyPosition;
 
 /** Client-only LDLib2 inspection. The exact JEI screen remains the return target. */
 public final class StructurePreviewScreen extends ModularUIScreen {
@@ -387,7 +387,7 @@ public final class StructurePreviewScreen extends ModularUIScreen {
     }
 
     private static void place(UIElement element, int x, int y, int width, int height) {
-        element.layout(s -> s.positionType(YogaPositionType.ABSOLUTE)
+        element.layout(s -> s.positionType(TaffyPosition.ABSOLUTE)
                 .left(x).top(y).width(width).height(height));
     }
 

@@ -164,6 +164,8 @@ dependencies {
         // Client screen ingredient handlers reference JEI; include it for local trial runs only.
         localRuntime "maven.modrinth:jei:1vC6z8wV"
         compileOnly "maven.modrinth:jade:eYz2YBGT"
+        // CTM（连接纹理）只发布在 CurseForge，没有可用的 Maven 坐标：CI 里跳过 CTM 兼容代码，
+        // 见文件末尾的 sourceSets 排除；本地 mods/ 里有 CTM 时会正常编译。
     } else {
         implementation fileTree(dir: 'mods', include: ['*.jar'])
         // JEI is present in the dev run; only needed at compile time for the ghost/ingredient handler.
@@ -212,6 +214,17 @@ publishing {
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
+}
+
+// CTM 只发布在 CurseForge，CI 里拿不到它的 jar：没有 CTM 时把 CTM 兼容代码整体排除，
+// 保证 CI 能编译；本地 mods/ 里有 CTM 时正常参与编译，功能不受影响。
+// 本地想模拟 CI（例如验证排除规则）时加 -PskipCtmCompat。
+def ctmCompatEnabled = !fileTree(dir: 'mods', include: ['*CTM*.jar']).isEmpty()
+        && !providers.gradleProperty('skipCtmCompat').isPresent()
+if (!ctmCompatEnabled) {
+    sourceSets.main.java.exclude 'c_y/meknh_core/mixin/ctm/**'
+    sourceSets.main.java.exclude 'c_y/meknh_core/client/ctm/**'
+    sourceSets.main.resources.exclude 'meknh_core.ctm.mixins.json'
 }
 
 // 离线数据探针：不启动游戏，校验 data/addon/machine 与 data/<ns>/recipe 下的 JSON

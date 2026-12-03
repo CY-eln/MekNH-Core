@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PRP",
+    "RXR",
+    "PRP"
+  ],
+  "key": {
+    "P": {"tag": "c:plates/bronze"},
+    "R": {"item": "meknh_core:bronze_fluid_pipe"},
+    "X": {"item": "meknh_core:bronze_frame"}
+  },
+  "result": {
+    "id": "meknh_core:bronze_pipe_casing",
+    "count": 2
+  }
+}

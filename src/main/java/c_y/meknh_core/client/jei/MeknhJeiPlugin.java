@@ -3,7 +3,6 @@ package c_y.meknh_core.client.jei;
 import c_y.meknh_core.MekNHCore;
 import c_y.meknh_core.api.machine.MachineRegistration;
 import c_y.meknh_core.api.recipe.MachineRecipe;
-import c_y.meknh_core.api.recipe.MachineRecipes;
 import c_y.meknh_core.common.generator.boiler.BoilerScreen;
 import c_y.meknh_core.common.gui.screen.MachineScreen;
 import c_y.meknh_core.common.recipe.MachineRecipeLookup;

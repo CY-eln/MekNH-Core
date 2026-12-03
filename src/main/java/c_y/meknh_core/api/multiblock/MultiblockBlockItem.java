@@ -91,6 +91,8 @@ public class MultiblockBlockItem extends BlockItem {
         switch (type) {
             case ITEM_INPUT, ITEM_OUTPUT -> tooltip.add(label("multiblock.meknh_core.tooltip.slots",
                     number(MultiblockPartBlockEntity.itemSlots(level))));
+            case STEAM_ITEM_INPUT, STEAM_ITEM_OUTPUT -> tooltip.add(label("multiblock.meknh_core.tooltip.slots",
+                    number(MultiblockPartBlockEntity.STEAM_BUS_SLOTS)));
             case FLUID_INPUT, FLUID_OUTPUT -> tooltip.add(label("multiblock.meknh_core.tooltip.fluid",
                     number(MultiblockPartBlockEntity.fluidCapacity(level))));
             case STEAM_INPUT -> tooltip.add(label("multiblock.meknh_core.tooltip.steam",

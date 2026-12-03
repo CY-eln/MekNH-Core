@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "BGB",
+    "FXF",
+    "BGB"
+  ],
+  "key": {
+    "B": {"item": "meknh_core:steam_machine_casing"},
+    "F": {"item": "meknh_core:bronze_firebox_casing"},
+    "G": {"tag": "c:gears/bronze"},
+    "X": {"item": "meknh_core:hp_steam_electric_stove"}
+  },
+  "result": {
+    "id": "meknh_core:steam_oven",
+    "count": 1
+  }
+}

@@ -15,7 +15,7 @@
   ],
   "组成": {
     "B": ["meknh_core:steam_machine_casing",
-      {"allow": ["part:item_input", "part:item_output"]}],
+      {"allow": ["part:steam_item_input", "part:steam_item_output"]}],
     "F": ["meknh_core:bronze_firebox_casing",
       {"allow": "part:steam_input"}]
   }

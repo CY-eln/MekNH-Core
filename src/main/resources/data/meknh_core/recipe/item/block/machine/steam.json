@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "PPP",
+    "PBP",
+    "PPP"
+  ],
+  "key": {
+    "P": {"tag": "c:plates/bronze"},
+    "B": {"item": "minecraft:bricks"}
+  },
+  "result": {
+    "id": "meknh_core:steam_machine_casing",
+    "count": 2
+  }
+}

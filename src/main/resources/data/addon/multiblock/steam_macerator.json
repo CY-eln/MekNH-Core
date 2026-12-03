@@ -14,6 +14,6 @@
   ],
   "组成": {
     "B": ["meknh_core:steam_machine_casing",
-      {"allow": ["part:item_input", "part:item_output", "part:steam_input"]}]
+      {"allow": ["part:steam_item_input", "part:steam_item_output", "part:steam_input"]}]
   }
 }

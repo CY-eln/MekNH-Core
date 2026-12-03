@@ -72,6 +72,11 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
      */
     public static final int TRANSFER_INTERVAL = 10;
 
+    /**
+     * 蒸汽物品总线（蒸汽输入/输出总线）的槽位数：固定 4 格，不随电压变化。
+     */
+    public static final int STEAM_BUS_SLOTS = 4;
+
     private final MultiblockPartType partType;
     private final MachineLevel machineLevel;
     private final int amp;
@@ -163,6 +168,14 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
                         this::setChanged);
                 this.externalChemicalHandler = new c_y.meknh_core.common.machine.config.SidedChemicalHandler(
                         new CombinedChemicalHandler(this.chemicalTank), true, false);
+            }
+            case STEAM_ITEM_INPUT -> {
+                this.items = new MachineItemHandler(limits(STEAM_BUS_SLOTS), List.of(), this::setChanged);
+                this.externalItemHandler = this.items.externalView();
+            }
+            case STEAM_ITEM_OUTPUT -> {
+                this.items = new MachineItemHandler(List.of(), limits(STEAM_BUS_SLOTS), this::setChanged);
+                this.externalItemHandler = this.items.externalView();
             }
             case ENERGY_INPUT -> {
                 this.items = new MachineItemHandler(limits(1), limits(1), this::setChanged);
@@ -642,6 +655,8 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
         switch (this.partType) {
             case ITEM_INPUT -> this.pullItems(face, target);
             case ITEM_OUTPUT -> this.ejectItems(face, target);
+            case STEAM_ITEM_INPUT -> this.pullItems(face, target);
+            case STEAM_ITEM_OUTPUT -> this.ejectItems(face, target);
             case FLUID_INPUT -> {
                 this.pullFluid(face, target);
                 this.pullChemical(face, target);
@@ -970,6 +985,8 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
         return switch (this.partType) {
             case ITEM_INPUT -> this.insertHeldItem(player);
             case ITEM_OUTPUT -> this.takeOutputItem(player);
+            case STEAM_ITEM_INPUT -> this.insertHeldItem(player);
+            case STEAM_ITEM_OUTPUT -> this.takeOutputItem(player);
             case FLUID_INPUT, FLUID_OUTPUT, PUMP_HATCH -> this.externalFluidHandler != null
                     && FluidUtil.interactWithFluidHandler(player, InteractionHand.MAIN_HAND, this.externalFluidHandler);
             default -> false;
@@ -1101,6 +1118,7 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
     private void resizeItems() {
         int expected = switch (this.partType) {
             case ITEM_INPUT, ITEM_OUTPUT -> itemSlots(this.machineLevel);
+            case STEAM_ITEM_INPUT, STEAM_ITEM_OUTPUT -> STEAM_BUS_SLOTS;
             case FLUID_INPUT, FLUID_OUTPUT, STEAM_INPUT, ENERGY_INPUT, ENERGY_OUTPUT, PUMP_HATCH -> 2;
             // 焦炉仓没有自己的槽位，全部代理控制器。
             case COKE_OVEN_HATCH -> 0;
@@ -1109,8 +1127,10 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
             return;
         }
         MachineItemHandler fresh = switch (this.partType) {
-            case ITEM_INPUT -> new MachineItemHandler(limits(expected), List.of(), this::setChanged);
-            case ITEM_OUTPUT -> new MachineItemHandler(List.of(), limits(expected), this::setChanged);
+            case ITEM_INPUT, STEAM_ITEM_INPUT ->
+                    new MachineItemHandler(limits(expected), List.of(), this::setChanged);
+            case ITEM_OUTPUT, STEAM_ITEM_OUTPUT ->
+                    new MachineItemHandler(List.of(), limits(expected), this::setChanged);
             default -> new MachineItemHandler(limits(1), limits(1), this::setChanged);
         };
         int copy = Math.min(this.items.getSlots(), fresh.getSlots());
@@ -1118,7 +1138,9 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
             fresh.setStackInSlot(slot, this.items.getStackInSlot(slot));
         }
         this.items = fresh;
-        if (this.partType == MultiblockPartType.ITEM_INPUT || this.partType == MultiblockPartType.ITEM_OUTPUT) {
+        if (this.partType == MultiblockPartType.ITEM_INPUT || this.partType == MultiblockPartType.ITEM_OUTPUT
+                || this.partType == MultiblockPartType.STEAM_ITEM_INPUT
+                || this.partType == MultiblockPartType.STEAM_ITEM_OUTPUT) {
             this.externalItemHandler = fresh.externalView();
         }
     }
