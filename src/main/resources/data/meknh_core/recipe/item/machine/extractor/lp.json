@@ -9,7 +9,7 @@
   "key": {
     "G": {"item": "meknh_core:bronze_fluid_pipe"},
     "C": {"tag": "c:glass_blocks"},
-    "B": {"item": "meknh_core:bronze_brick_casing"},
+    "B": {"item": "meknh_core:bronze_machine_hull"},
     "P": [
       {"item": "minecraft:piston"},
       {"item": "minecraft:sticky_piston"}

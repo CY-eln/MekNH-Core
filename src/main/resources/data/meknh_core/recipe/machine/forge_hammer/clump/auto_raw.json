@@ -3,7 +3,7 @@
   "id": "meknh_core:forge_hammer",
   "auto": true,
   "level": "ULV",
-  "time": "10s",
+  "time": "5s",
   "energy": 0.25,
   "input": [
     { "type": "tag", "tag": "c:raw_materials", "count": 3 }

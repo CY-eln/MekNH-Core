@@ -3,7 +3,7 @@
   "id": "meknh_core:macerator",
   "auto": true,
   "level": "ULV",
-  "time": "5s",
+  "time": "20s",
   "energy": 0.25,
   "input": [
     { "type": "tag", "tag": "c:gems", "count": 1 }

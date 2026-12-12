@@ -7,7 +7,7 @@
     "PGP"
   ],
   "key": {
-    "C": {"item": "meknh_core:bronze_brick_casing"},
+    "C": {"item": "meknh_core:bronze_machine_hull"},
     "D": {"item": "minecraft:diamond"},
     "P": [
       {"item": "minecraft:piston"},

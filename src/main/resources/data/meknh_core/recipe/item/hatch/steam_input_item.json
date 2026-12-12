@@ -7,7 +7,7 @@
   ],
   "key": {
     "X": {"item": "minecraft:chest"},
-    "B": {"item": "meknh_core:bronze_machine_casing"}
+    "B": {"item": "meknh_core:bronze_machine_hull"}
   },
   "result": {
     "id": "meknh_core:steam_item_input_hatch",

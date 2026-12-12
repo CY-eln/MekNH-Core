@@ -424,36 +424,36 @@ public final class AutoCompression {
         return false;
     }
 
+    /**
+     * 九个格子算不算「同一种材料」。
+     *
+     * <p>严格相等不够用：Mekanism 自己的粒→锭配方写成「8 格 {@code #c:nuggets/steel} + 1 格
+     * {@code mekanism:nugget_steel}」，一旦该材料标签里收了第二个模组的粒（本整合包里钢、银都是
+     * 这样），中间那格就和其它格子的物品集合不同，配方会被漏掉。这里放宽成「互相包含」：
+     * 标签和它的某个成员视为同一种材料，但两个不相关的物品集合仍然不匹配。</p>
+     */
     private static boolean sameIngredients(List<Ingredient> ingredients) {
-        Ingredient first = null;
+        Set<Item> first = null;
         for (Ingredient ingredient : ingredients) {
-            if (ingredient.getItems().length == 0) {
+            Set<Item> items = itemsOf(ingredient);
+            if (items.isEmpty()) {
                 return false;
             }
             if (first == null) {
-                first = ingredient;
-            } else if (!sameItems(first, ingredient)) {
+                first = items;
+            } else if (!items.equals(first) && !items.containsAll(first) && !first.containsAll(items)) {
                 return false;
             }
         }
         return first != null;
     }
 
-    private static boolean sameItems(Ingredient first, Ingredient second) {
-        ItemStack[] a = first.getItems();
-        ItemStack[] b = second.getItems();
-        if (a.length != b.length) {
-            return false;
+    private static Set<Item> itemsOf(Ingredient ingredient) {
+        Set<Item> items = new HashSet<>();
+        for (ItemStack stack : ingredient.getItems()) {
+            items.add(stack.getItem());
         }
-        Set<Item> firstItems = new HashSet<>();
-        for (ItemStack stack : a) {
-            firstItems.add(stack.getItem());
-        }
-        Set<Item> secondItems = new HashSet<>();
-        for (ItemStack stack : b) {
-            secondItems.add(stack.getItem());
-        }
-        return firstItems.equals(secondItems);
+        return items;
     }
 
     private static List<Item> filterAllowed(List<ResourceLocation> blacklist, List<Item> items) {
