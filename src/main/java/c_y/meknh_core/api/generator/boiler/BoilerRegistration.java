@@ -3,6 +3,7 @@ package c_y.meknh_core.api.generator.boiler;
 import c_y.meknh_core.MekNHCore;
 import c_y.meknh_core.common.generator.boiler.BoilerBlock;
 import c_y.meknh_core.common.generator.boiler.BoilerBlockEntity;
+import c_y.meknh_core.common.generator.boiler.BoilerBlockItem;
 import c_y.meknh_core.common.generator.boiler.BoilerMenu;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -88,8 +89,8 @@ public final class BoilerRegistration {
         for (Map.Entry<BoilerTier, DeferredBlock<BoilerBlock>> entry : blocks) {
             BoilerTier tier = entry.getKey();
             String path = definition.id().getPath() + "_" + tier.getSerializedName();
-            DeferredItem<net.minecraft.world.item.BlockItem> item = ITEMS.registerItem(path,
-                    properties -> new net.minecraft.world.item.BlockItem(entry.getValue().get(), properties));
+            DeferredItem<BoilerBlockItem> item = ITEMS.registerItem(path,
+                    properties -> new BoilerBlockItem(entry.getValue().get(), properties, definition, tier));
             VARIANTS.put(MekNHCore.rl(path), new Variant(definition, tier, entry.getValue(), item, type));
         }
     }
@@ -114,6 +115,8 @@ public final class BoilerRegistration {
         for (Variant variant : VARIANTS.values()) {
             BlockEntityType<BoilerBlockEntity> type = variant.type().get();
             c_y.meknh_core.common.security.SecurityCapabilities.register(event, type);
+            // Mekanism 配置卡：同一种锅炉的不同等级可以互相复制/粘贴配置。
+            event.registerBlockEntity(Capabilities.CONFIG_CARD, type, (blockEntity, side) -> blockEntity);
             event.registerBlockEntity(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, type,
                     (be, side) -> side != null && be.sideMode(
                             c_y.meknh_core.common.machine.config.MachineConfigType.ITEM, side).allowsInsert()
@@ -147,7 +150,7 @@ public final class BoilerRegistration {
 
     public record Variant(BoilerDefinition definition, BoilerTier tier,
                           DeferredBlock<BoilerBlock> block,
-                          DeferredItem<net.minecraft.world.item.BlockItem> item,
+                          DeferredItem<BoilerBlockItem> item,
                           DeferredHolder<BlockEntityType<?>, BlockEntityType<BoilerBlockEntity>> type) {
     }
 }

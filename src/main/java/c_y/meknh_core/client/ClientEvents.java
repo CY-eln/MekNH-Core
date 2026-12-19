@@ -7,6 +7,7 @@ import c_y.meknh_core.api.machine.MachineRegistration;
 import c_y.meknh_core.api.machine.MachineVariant;
 import c_y.meknh_core.api.generator.boiler.BoilerRegistration;
 import c_y.meknh_core.api.multiblock.MultiblockRegistration;
+import c_y.meknh_core.common.generator.boiler.BoilerBlockEntity;
 import c_y.meknh_core.common.generator.boiler.BoilerScreen;
 import c_y.meknh_core.common.gui.screen.HatchScreen;
 import c_y.meknh_core.common.gui.screen.MachineScreen;
@@ -79,6 +80,13 @@ public final class ClientEvents {
                 continue;
             }
             BlockEntityType<MachineBlockEntity> type = variant.blockEntityType().get();
+            if (registeredVentTypes.add(type)) {
+                event.registerBlockEntityRenderer(type,
+                        c_y.meknh_core.client.render.MachineVentRenderer::new);
+            }
+        }
+        for (BoilerRegistration.Variant variant : BoilerRegistration.variants()) {
+            BlockEntityType<BoilerBlockEntity> type = variant.type().get();
             if (registeredVentTypes.add(type)) {
                 event.registerBlockEntityRenderer(type,
                         c_y.meknh_core.client.render.MachineVentRenderer::new);

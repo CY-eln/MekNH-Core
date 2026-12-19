@@ -285,6 +285,9 @@ public class BoilerScreen extends AbstractContainerScreen<BoilerMenu> {
         if ((code & 8) != 0) {
             tooltip.add(Component.translatable("gui.meknh_core.warning.redstone"));
         }
+        if ((code & 16) != 0) {
+            tooltip.add(Component.translatable("gui.meknh_core.warning.no_exhaust"));
+        }
         return tooltip;
     }
 

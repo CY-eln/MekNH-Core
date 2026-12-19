@@ -45,7 +45,7 @@ import org.jetbrains.annotations.Nullable;
  *     <li>{@code CONFIGURATE_*}：每个格子的底色表示该面当前状态
  *     （NONE=灰、INPUT=红、OUTPUT=蓝、BOTH=紫），图标表示传输类型。</li>
  *     <li>本项目管道（配置模式）：每格底色表示该面的连接类型（NONE=灰、NORMAL=橙、PUSH=绿、PULL=黄）；</li>
- *     <li>单方块蒸汽机器 + {@code WRENCH}：当前排气面为绿色，其余可选面为浅蓝。</li>
+ *     <li>单方块蒸汽机器/锅炉 + {@code WRENCH}：当前排气面为绿色，其余可选面为浅蓝。</li>
  * </ul>
  */
 @EventBusSubscriber(modid = MekNHCore.MODID, value = Dist.CLIENT)
@@ -136,7 +136,7 @@ public final class ToolGridOverlay {
         boolean pipeTarget = ToolGrid.isPipe(blockEntity);
         boolean pipeGrid = pipeTarget && ToolGrid.supportsPipeGrid(configuratorMode);
         boolean exhaustGrid = configuratorMode == ConfiguratorMode.WRENCH && !player.isShiftKeyDown()
-                && !pipeTarget && ToolGrid.isSteamMachine(blockEntity);
+                && !pipeTarget && ToolGrid.supportsExhaust(blockEntity);
         boolean rotateGrid = configuratorMode == ConfiguratorMode.ROTATE && !pipeTarget
                 && ToolGrid.canRotate(state);
         boolean configGrid = configType != null && !pipeTarget
@@ -201,7 +201,9 @@ public final class ToolGridOverlay {
             VertexConsumer icons = bufferSource.getBuffer(RenderType.text(ICON_VENT));
             for (int column = 0; column < 3; column++) {
                 for (int row = 0; row < 3; row++) {
-                    addIcon(icons, poseStack, pos, face, column, row, 0xFFFFFFFF);
+                    Direction side = cellSides[column][row];
+                    int color = ToolGrid.canSetExhaustSide(blockEntity, side) ? 0xFFFFFFFF : 0x66FFFFFF;
+                    addIcon(icons, poseStack, pos, face, column, row, color);
                 }
             }
         } else if (rotateGrid) {
@@ -292,7 +294,10 @@ public final class ToolGridOverlay {
     }
 
     private static int exhaustCellColor(@Nullable BlockEntity blockEntity, Direction side) {
-        return ToolGrid.exhaustSide(blockEntity) == side ? 0xAA8CFF8C : 0x80C8D8FF;
+        if (ToolGrid.exhaustSide(blockEntity) == side) {
+            return 0xAA8CFF8C;
+        }
+        return ToolGrid.canSetExhaustSide(blockEntity, side) ? 0x80C8D8FF : 0x40202020;
     }
 
     private static ResourceLocation typeIcon(MachineConfigType type) {

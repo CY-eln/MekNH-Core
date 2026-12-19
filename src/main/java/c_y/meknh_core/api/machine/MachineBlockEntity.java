@@ -4,14 +4,17 @@ import c_y.meknh_core.api.recipe.MachineRecipe;
 import c_y.meknh_core.api.tool.ToolGrid;
 import c_y.meknh_core.common.data.overclock.Overclock;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
+import c_y.meknh_core.common.machine.config.MachineConfigData;
 import c_y.meknh_core.common.machine.energy.MachineEnergyStorage;
 import c_y.meknh_core.common.machine.steam.SteamTank;
 import c_y.meknh_core.common.recipe.MachineOutput;
 import c_y.meknh_core.common.recipe.MachineRecipeInput;
 import c_y.meknh_core.common.recipe.MachineRecipeLookup;
+import c_y.meknh_core.decor.description.MachineNames;
 import com.mojang.logging.LogUtils;
 import java.util.List;
 import mekanism.api.Action;
+import mekanism.api.IConfigCardAccess;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalTank;
 import net.minecraft.core.BlockPos;
@@ -51,7 +54,8 @@ import org.slf4j.Logger;
  * <p>本类同时实现 {@link MachineOutput}，作为配方的产物入口。</p>
  */
 public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_y.meknh_core.common.machine.DropperTankHolder,
-        c_y.meknh_core.common.pipe.FeEnergyEndpoint, c_y.meknh_core.common.security.SecureBlockEntity {
+        c_y.meknh_core.common.pipe.FeEnergyEndpoint, c_y.meknh_core.common.security.SecureBlockEntity,
+        IConfigCardAccess {
 
     private static final Logger LOGGER = LogUtils.getLogger();
 
@@ -286,12 +290,25 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
     }
 
     /**
-     * 设置排气面。允许六个方向；蒸汽多方块控制器不在此列。
+     * 当前机器正面。正面不允许作为排气口。
+     */
+    public Direction frontFacing() {
+        BlockState state = this.getBlockState();
+        return state.hasProperty(MachineBlock.FACING) ? state.getValue(MachineBlock.FACING) : Direction.NORTH;
+    }
+
+    public boolean canSetExhaustSide(@Nullable Direction side) {
+        return this.machineLevel.isSteam() && side != null
+                && !ToolGrid.isFrontFace(this.getBlockState(), side);
+    }
+
+    /**
+     * 设置排气面。除机器正面外允许其余五个方向；蒸汽多方块控制器不在此列。
      *
      * @return 是否真的改变
      */
     public boolean setExhaustSide(@Nullable Direction side) {
-        if (!this.machineLevel.isSteam() || side == null || side == this.exhaustSide) {
+        if (!this.canSetExhaustSide(side) || side == this.exhaustSide) {
             return false;
         }
         this.exhaustSide = side;
@@ -439,6 +456,75 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
     // 侧面配置 / 红石 / 安全
     // ------------------------------------------------------------------
 
+    // ------------------------------------------------------------------
+    // Mekanism 配置卡
+    // ------------------------------------------------------------------
+
+    @Override
+    public String getConfigCardName() {
+        return MachineNames.displayKey(this.definition.id(), this.machineLevel);
+    }
+
+    @Override
+    public Block getConfigurationDataType() {
+        return this.getBlockState().getBlock();
+    }
+
+    /**
+     * 同一机器 ID 的电力版本之间、或低压/高压蒸汽版本之间可以互相粘贴。
+     * 电力与蒸汽机器的能量通道语义不同，不能直接套用彼此的侧面配置。
+     */
+    @Override
+    public boolean isConfigurationDataCompatible(Block type) {
+        return type instanceof MachineBlock machine
+                && machine.definition().id().equals(this.definition.id())
+                && machine.level().isSteam() == this.machineLevel.isSteam();
+    }
+
+    @Override
+    public CompoundTag getConfigurationData(HolderLookup.Provider provider, Player player) {
+        return MachineConfigData.capture(this.sideModes, this.autoEject, this.redstoneMode,
+                this.strictInput, this.outputColor, this.inputColors, this.exhaustSide).toTag();
+    }
+
+    @Override
+    public void setConfigurationData(HolderLookup.Provider provider, Player player, CompoundTag data) {
+        MachineConfigData config = MachineConfigData.read(data);
+        if (config == null) {
+            return;
+        }
+        for (c_y.meknh_core.common.machine.config.MachineConfigType type
+                : c_y.meknh_core.common.machine.config.MachineConfigType.VALUES) {
+            boolean supported = this.supportsSideConfig(type);
+            for (Direction side : Direction.values()) {
+                c_y.meknh_core.common.machine.config.SideMode mode = config.sideMode(type, side);
+                this.sideModes[type.ordinal()][side.ordinal()] =
+                        supported && this.allowsSideMode(type, mode)
+                                ? mode
+                                : c_y.meknh_core.common.machine.config.SideMode.NONE;
+            }
+            this.autoEject[type.ordinal()] = this.canEjectSideType(type) && config.autoEject(type);
+        }
+        this.redstoneMode = config.redstoneMode();
+        this.strictInput = config.strictInput();
+        this.outputColor = config.outputColor();
+        for (Direction side : Direction.values()) {
+            this.inputColors[side.ordinal()] = config.inputColor(side);
+        }
+        if (this.machineLevel.isSteam()) {
+            this.exhaustSide = config.exhaustSide();
+        }
+        // 目标机器的正面可能与来源机器不同；排气口不能落在目标正面上。
+        this.normalizeExhaustSide();
+        this.recipeScanPending = true;
+    }
+
+    @Override
+    public void configurationDataSet() {
+        this.setChanged();
+        this.invalidateSideCapabilities();
+    }
+
     public c_y.meknh_core.common.machine.config.SideMode sideMode(
             c_y.meknh_core.common.machine.config.MachineConfigType type, Direction side) {
         return this.sideModes[type.ordinal()][side.ordinal()];
@@ -546,6 +632,9 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         }
         if (this.exhaustSide != null) {
             this.exhaustSide = ToolGrid.rotateAroundY(this.exhaustSide, steps);
+            if (this.exhaustSide == newFacing) {
+                this.exhaustSide = newFacing.getOpposite();
+            }
         }
         this.setChanged();
         this.invalidateSideCapabilities();
@@ -1702,6 +1791,7 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
                 }
             }
             this.needsVenting = tag.getBoolean("NeedsVenting");
+            this.normalizeExhaustSide();
         } else {
             this.exhaustSide = null;
             this.needsVenting = false;
@@ -1746,6 +1836,20 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         }
         this.normalizeSideModes();
         this.recipeScanPending = true;
+    }
+
+    /**
+     * 读档/旋转后保证排气口不会落在机器正面上。
+     */
+    private void normalizeExhaustSide() {
+        if (!this.machineLevel.isSteam()) {
+            this.exhaustSide = null;
+            return;
+        }
+        Direction front = this.frontFacing();
+        if (this.exhaustSide == null || this.exhaustSide == front) {
+            this.exhaustSide = front.getOpposite();
+        }
     }
 
     /**
