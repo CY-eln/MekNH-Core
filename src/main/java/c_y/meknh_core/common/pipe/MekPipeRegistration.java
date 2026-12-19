@@ -58,7 +58,7 @@ public final class MekPipeRegistration {
         DeferredBlock<MekPipeBlock> block = BLOCK_REGISTER.register(path, () -> new MekPipeBlock(definition));
         BLOCKS.put(definition.id(), block);
         DeferredItem<BlockItem> item = ITEM_REGISTER.registerItem(path,
-                properties -> new BlockItem(block.get(), properties));
+                properties -> new PipeBlockItem(block.get(), properties));
         ITEMS.add(item);
         return true;
     }

@@ -2,13 +2,16 @@ package c_y.meknh_core.client;
 
 import c_y.meknh_core.MekNHCore;
 import c_y.meknh_core.api.chemical.DataFluidType;
+import c_y.meknh_core.api.machine.MachineBlockEntity;
 import c_y.meknh_core.api.machine.MachineRegistration;
+import c_y.meknh_core.api.machine.MachineVariant;
 import c_y.meknh_core.api.generator.boiler.BoilerRegistration;
 import c_y.meknh_core.api.multiblock.MultiblockRegistration;
 import c_y.meknh_core.common.generator.boiler.BoilerScreen;
 import c_y.meknh_core.common.gui.screen.HatchScreen;
 import c_y.meknh_core.common.gui.screen.MachineScreen;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
@@ -70,6 +73,17 @@ public final class ClientEvents {
         event.registerBlockEntityRenderer(
                 MultiblockRegistration.getBlockEntityType(MekNHCore.rl("primitive_blast_furnace")),
                 c_y.meknh_core.client.render.PrimitiveBlastFurnaceRenderer::new);
+        java.util.Set<BlockEntityType<?>> registeredVentTypes = new java.util.HashSet<>();
+        for (MachineVariant variant : MachineRegistration.variants()) {
+            if (!variant.level().isSteam()) {
+                continue;
+            }
+            BlockEntityType<MachineBlockEntity> type = variant.blockEntityType().get();
+            if (registeredVentTypes.add(type)) {
+                event.registerBlockEntityRenderer(type,
+                        c_y.meknh_core.client.render.MachineVentRenderer::new);
+            }
+        }
     }
 
     @SubscribeEvent

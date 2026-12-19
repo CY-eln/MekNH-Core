@@ -7,8 +7,10 @@
     "MechanicalPipeMixin",
     "BlockEntityTypeAccessor",
     "TileEntityMechanicalPipeMixin",
+    "TileEntityTransmitterPipeMixin",
     "MekPipeMigrationMixin",
     "TransmitterAcceptorMixin",
+    "TransmitterPipeVisualMixin",
     "UniversalCableMixin",
     "TileEntityMekanismCableSaveMixin"
   ],

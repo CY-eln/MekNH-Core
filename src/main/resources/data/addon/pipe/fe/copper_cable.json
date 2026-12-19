@@ -1,5 +1,6 @@
 {
   "id": "copper_cable",
   "level": "MV",
-  "Amperage": 8
+  "Amperage": 8,
+  "loss": 1
 }

@@ -1,0 +1,20 @@
+GregTech CEu Modern attribution
+================================
+
+本模组引用了 GregTech CEu Modern 的排气口贴图与排气行为作为参考：
+
+- 贴图：`overlay_steam_vent.png`
+  来源：本地知识库 `知识库/格雷科技/src/main/resources/assets/gtceu/textures/block/overlay/machine/overlay_steam_vent.png`
+  放置位置：`src/main/resources/assets/meknh_core/textures/block/overlay/machine/overlay_steam_vent.png`
+- 贴图调用链：`GTMachineUtils.registerSimpleSteamMachines` 设置 `VENT_DIRECTION` 模型属性；
+  `GTMachineModels.createWorkableSteamHullMachineModel` 使用
+  `VENT_OVERLAY = gtceu:block/overlay/machine/overlay_steam_vent` 按 `VENT_DIRECTION`
+  生成 multipart 覆盖层；`SimpleSteamMachine.updateModelVentDirection` 在朝向变化时更新该模型属性。
+  对应模型：`知识库/格雷科技/src/generated/resources/assets/gtceu/models/block/overlay/machine/overlay_steam_vent.json`
+- 排气行为参考：`IExhaustVentMachine`（每次完成配方后排气；排气口被堵时不能继续下一份配方）
+  来源：本地知识库 `知识库/格雷科技/src/main/java/com/gregtechceu/gtceu/api/machine/feature/IExhaustVentMachine.java`、
+  `知识库/格雷科技/src/main/java/com/gregtechceu/gtceu/api/machine/steam/SimpleSteamMachine.java`、
+  `知识库/格雷科技/src/main/java/com/gregtechceu/gtceu/common/recipe/condition/VentCondition.java`
+
+GregTech CEu Modern 使用 GNU Lesser General Public License v3.0（LGPL-3.0）；
+本模组同样使用 LGPL-3.0。上述贴图仅作为排气口视觉标识使用。

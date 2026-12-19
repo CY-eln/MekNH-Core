@@ -38,11 +38,11 @@ public class CokeOvenControllerBlockEntity extends MultiblockControllerBlockEnti
      */
     public static final int TANK_CAPACITY = 32_000;
 
-    private final MachineItemHandler items = new MachineItemHandler(List.of(64), List.of(64), this::setChanged);
+    private final MachineItemHandler items = new MachineItemHandler(List.of(64), List.of(64), this::onOwnStorageChanged);
     private final FluidTank tank = new FluidTank(TANK_CAPACITY) {
         @Override
         protected void onContentsChanged() {
-            CokeOvenControllerBlockEntity.this.setChanged();
+            CokeOvenControllerBlockEntity.this.onOwnStorageChanged();
         }
     };
     private final IFluidHandler bucketTank = new IFluidHandler() {
@@ -133,14 +133,33 @@ public class CokeOvenControllerBlockEntity extends MultiblockControllerBlockEnti
             this.setActiveState(false);
             return;
         }
-        if (this.cokeRecipe == null) {
-            this.cokeRecipe = this.findRecipe(world);
+        if (this.takeRecipeScanRequest()) {
+            // 输入/输出仓或控制器自己的槽位/罐有变化：重新确认缓存配方。
+            boolean recipeInvalidated = false;
+            if (this.cokeRecipe != null && !this.recipeInput().satisfies(this.cokeRecipe)) {
+                this.cokeRecipe = null;
+                recipeInvalidated = true;
+            }
+            if (this.cokeRecipe == null) {
+                this.cokeRecipe = this.findRecipe(world);
+                if (this.cokeRecipe == null) {
+                    this.cokeProgress = 0;
+                    this.setActiveState(false);
+                    return;
+                }
+                if (recipeInvalidated) {
+                    // 换配方时进度清零，避免把上一炉的进度带进新配方。
+                    this.cokeProgress = 0;
+                }
+            }
+            if (!this.canAccept(this.cokeRecipe, 1)) {
+                this.cokeRecipe = null;
+                this.cokeProgress = 0;
+                this.setActiveState(false);
+                return;
+            }
         }
-        if (this.cokeRecipe == null
-                || !this.recipeInput().satisfies(this.cokeRecipe)
-                || !this.canAccept(this.cokeRecipe, 1)) {
-            this.cokeProgress = 0;
-            this.setActiveState(false);
+        if (this.cokeRecipe == null) {
             return;
         }
         int total = this.cokeRecipe.time() > 0 ? this.cokeRecipe.time() : this.definition().time();
@@ -156,7 +175,17 @@ public class CokeOvenControllerBlockEntity extends MultiblockControllerBlockEnti
             this.produce(product, world.random, 1);
         }
         this.cokeRecipe = null;
+        // 本炉完成：下一 tick 重新找配方（输入消耗本身也会触发扫描请求）。
+        this.requestRecipeScan();
         this.setChanged();
+    }
+
+    /**
+     * 控制器自身槽位/罐变化（包括焦炉仓代理过来的操作）：通知下一 tick 重扫。
+     */
+    private void onOwnStorageChanged() {
+        this.setChanged();
+        this.requestRecipeScan();
     }
 
     @Nullable

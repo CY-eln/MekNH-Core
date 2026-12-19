@@ -16,6 +16,7 @@ import mekanism.common.integration.lookingat.EnergyElement;
 import mekanism.common.integration.lookingat.FluidElement;
 import mekanism.common.integration.lookingat.jade.JadeLookingAtHelper;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.neoforged.neoforge.fluids.FluidStack;
@@ -64,9 +65,9 @@ public final class MeknhTankJadeDataProvider implements IServerDataProvider<Bloc
         } else if (blockEntity instanceof mekanism.common.tile.transmitter.TileEntityMechanicalPipe pipe
                 && pipe.getBlockState().getBlock() instanceof MekPipeBlock) {
             added |= addPipeSlot(helper, pipe);
-        } else if (blockEntity instanceof mekanism.common.tile.transmitter.TileEntityUniversalCable cable
-                && cable instanceof FeCableAccess access) {
-            added |= addCableEnergy(helper, access);
+        } else if (blockEntity instanceof mekanism.common.tile.transmitter.TileEntityUniversalCable
+                && blockEntity instanceof FeCableAccess access) {
+            added |= addCableInfo(helper, access);
         }
         if (!added) {
             return;
@@ -218,15 +219,14 @@ public final class MeknhTankJadeDataProvider implements IServerDataProvider<Bloc
         return true;
     }
 
-    /** FE 电缆显示我们自己的缓存，而不是 Mek 线缆网络容量。 */
-    private static boolean addCableEnergy(JadeLookingAtHelper helper, FeCableAccess access) {
-        var storage = access.meknh_core$feStorage();
-        if (storage == null) {
+    /** FE 电缆不存能量，只显示耐压与额定电流。 */
+    private static boolean addCableInfo(JadeLookingAtHelper helper, FeCableAccess access) {
+        c_y.meknh_core.common.pipe.FePipeDefinition definition = access.meknh_core$feDefinition();
+        if (definition == null) {
             return false;
         }
-        helper.addEnergyElement(new EnergyElement(
-                Math.round(storage.getEnergyStored() * 2.5D),
-                Math.round(storage.getMaxEnergyStored() * 2.5D)));
+        helper.addText(Component.translatable("gui.meknh_core.jade.voltage", definition.tier().voltage()));
+        helper.addText(Component.translatable("gui.meknh_core.jade.amperage", definition.amperage()));
         return true;
     }
 
