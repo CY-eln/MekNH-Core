@@ -73,7 +73,7 @@ public final class MachineModelResources {
         Map<ResourceLocation, byte[]> resources = new LinkedHashMap<>();
         for (MachineVariant variant : MachineRegistration.variants()) {
             String name = variant.path();
-            String casing = casingTexture(variant.level());
+            String casing = casingTexture(variant);
             String overlay = "meknh_core:block/machine/" + variant.definition().overlay();
             if (!textureExists(overlay + "/overlay_front")) {
                 LOGGER.warn("Machine {}: overlay texture {} is missing", variant.id(), overlay + "/overlay_front");
@@ -590,6 +590,32 @@ public final class MachineModelResources {
                     : "meknh_core:block/casings/steam/bricked_bronze";
         }
         return "meknh_core:block/casings/voltage/" + level.voltage().getSerializedName();
+    }
+
+    /**
+     * 单方块机器的外壳贴图。
+     *
+     * <p>炉类（锅炉/熔炉/合金炉）保持砖砌外壳；其它蒸汽机器改用「机器外壳」贴图
+     * （青铜 {@code steam/bronze}、钢 {@code steam/steel}），与多方块结构里的
+     * {@code steam_machine_casing} 观感一致。</p>
+     */
+    private static String casingTexture(MachineVariant variant) {
+        MachineLevel level = variant.level();
+        if (level.isSteam() && !isFurnaceMachine(variant)) {
+            return level.steam() == SteamVariant.HIGH
+                    ? "meknh_core:block/casings/steam/steel"
+                    : "meknh_core:block/casings/steam/bronze";
+        }
+        return casingTexture(level);
+    }
+
+    /** 炉类机器的判定：锅炉、熔炉（含电炉）、合金炉。 */
+    private static boolean isFurnaceMachine(MachineVariant variant) {
+        String path = variant.definition().id().getPath();
+        return path.contains("boiler")
+                || path.contains("furnace")
+                || path.contains("stove")
+                || path.equals("alloy_smelter");
     }
 
     private static JsonObject baseModel(String casing) {

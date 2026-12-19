@@ -7,7 +7,7 @@
       "entries": [
         {
           "type": "minecraft:item",
-          "name": "meknh_core:bronze_machine_casing"
+          "name": "meknh_core:bronze_machine_hull"
         }
       ],
       "conditions": [
@@ -17,5 +17,5 @@
       ]
     }
   ],
-  "random_sequence": "meknh_core:blocks/bronze_machine_casing"
+  "random_sequence": "meknh_core:blocks/bronze_machine_hull"
 }

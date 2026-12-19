@@ -10,7 +10,7 @@
     "P": {"tag": "c:plates/bronze"}
   },
   "result": {
-    "id": "meknh_core:bronze_machine_casing",
+    "id": "meknh_core:bronze_machine_hull",
     "count": 1
   }
 }

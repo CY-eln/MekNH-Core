@@ -136,61 +136,61 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
     private void createHandlers() {
         switch (this.partType) {
             case ITEM_INPUT -> {
-                this.items = new MachineItemHandler(limits(itemSlots(this.machineLevel)), List.of(), this::setChanged);
+                this.items = new MachineItemHandler(limits(itemSlots(this.machineLevel)), List.of(), this::onStorageChanged);
                 this.externalItemHandler = this.items.externalView();
             }
             case ITEM_OUTPUT -> {
-                this.items = new MachineItemHandler(List.of(), limits(itemSlots(this.machineLevel)), this::setChanged);
+                this.items = new MachineItemHandler(List.of(), limits(itemSlots(this.machineLevel)), this::onStorageChanged);
                 this.externalItemHandler = this.items.externalView();
             }
             case FLUID_INPUT -> {
                 this.createMekSlot(this.machineLevel);
-                this.items = new MachineItemHandler(limits(1), limits(1), this::setChanged);
+                this.items = new MachineItemHandler(limits(1), limits(1), this::onStorageChanged);
                 this.externalFluidHandler = new DirectionalFluidHandler(this.fluidTank, true, false);
                 this.externalChemicalHandler = new c_y.meknh_core.common.machine.config.SidedChemicalHandler(
                         new CombinedChemicalHandler(this.chemicalTank), true, false);
             }
             case FLUID_OUTPUT -> {
                 this.createMekSlot(this.machineLevel);
-                this.items = new MachineItemHandler(limits(1), limits(1), this::setChanged);
+                this.items = new MachineItemHandler(limits(1), limits(1), this::onStorageChanged);
                 this.externalFluidHandler = new DirectionalFluidHandler(this.fluidTank, false, true);
                 this.externalChemicalHandler = new c_y.meknh_core.common.machine.config.SidedChemicalHandler(
                         new CombinedChemicalHandler(this.chemicalTank), false, true);
             }
             case STEAM_INPUT -> {
-                this.items = new MachineItemHandler(limits(1), limits(1), this::setChanged);
+                this.items = new MachineItemHandler(limits(1), limits(1), this::onStorageChanged);
                 // 蒸汽仓只接受 mekanism:steam；控制器用内部 shrinkStack 扣除，
                 // 对外能力仍然只允许插入。
                 this.chemicalTank = BasicChemicalTank.createModern(
                         this.machineLevel.steamCapacity(),
                         stack -> stack.is(mekanism.common.registries.MekanismChemicals.STEAM),
                         stack -> stack.is(mekanism.common.registries.MekanismChemicals.STEAM),
-                        this::setChanged);
+                        this::onStorageChanged);
                 this.externalChemicalHandler = new c_y.meknh_core.common.machine.config.SidedChemicalHandler(
                         new CombinedChemicalHandler(this.chemicalTank), true, false);
             }
             case STEAM_ITEM_INPUT -> {
-                this.items = new MachineItemHandler(limits(STEAM_BUS_SLOTS), List.of(), this::setChanged);
+                this.items = new MachineItemHandler(limits(STEAM_BUS_SLOTS), List.of(), this::onStorageChanged);
                 this.externalItemHandler = this.items.externalView();
             }
             case STEAM_ITEM_OUTPUT -> {
-                this.items = new MachineItemHandler(List.of(), limits(STEAM_BUS_SLOTS), this::setChanged);
+                this.items = new MachineItemHandler(List.of(), limits(STEAM_BUS_SLOTS), this::onStorageChanged);
                 this.externalItemHandler = this.items.externalView();
             }
             case ENERGY_INPUT -> {
-                this.items = new MachineItemHandler(limits(1), limits(1), this::setChanged);
-                this.energyStorage = new HatchEnergyStorage(energyCapacity(this.machineLevel, this.amp), true, false, this::setChanged);
+                this.items = new MachineItemHandler(limits(1), limits(1), this::onStorageChanged);
+                this.energyStorage = new HatchEnergyStorage(energyCapacity(this.machineLevel, this.amp), true, false, this::onStorageChanged);
                 this.strictEnergyHandler = this.energyStorage.strictHandler();
             }
             case ENERGY_OUTPUT -> {
-                this.items = new MachineItemHandler(limits(1), limits(1), this::setChanged);
-                this.energyStorage = new HatchEnergyStorage(energyCapacity(this.machineLevel, this.amp), false, true, this::setChanged);
+                this.items = new MachineItemHandler(limits(1), limits(1), this::onStorageChanged);
+                this.energyStorage = new HatchEnergyStorage(energyCapacity(this.machineLevel, this.amp), false, true, this::onStorageChanged);
                 this.strictEnergyHandler = this.energyStorage.strictHandler();
             }
             case PUMP_HATCH -> {
                 // 水泵仓：固定 1000 mB 的专用输出仓，GUI 与普通流体输出仓一致。
                 this.createMekSlot(1_000);
-                this.items = new MachineItemHandler(limits(1), limits(1), this::setChanged);
+                this.items = new MachineItemHandler(limits(1), limits(1), this::onStorageChanged);
                 this.externalFluidHandler = new DirectionalFluidHandler(this.fluidTank, false, true);
                 this.externalChemicalHandler = new c_y.meknh_core.common.machine.config.SidedChemicalHandler(
                         new CombinedChemicalHandler(this.chemicalTank), false, true);
@@ -255,6 +255,11 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
     private void createMekSlot(int capacity) {
         this.fluidTank = new FluidTank(capacity) {
             @Override
+            protected void onContentsChanged() {
+                MultiblockPartBlockEntity.this.onStorageChanged();
+            }
+
+            @Override
             public boolean isFluidValid(FluidStack stack) {
                 return MultiblockPartBlockEntity.this.chemicalTank == null
                         || MultiblockPartBlockEntity.this.chemicalTank.getStored() <= 0L;
@@ -265,7 +270,19 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
                 stack -> true,
                 stack -> MultiblockPartBlockEntity.this.fluidTank == null
                         || MultiblockPartBlockEntity.this.fluidTank.isEmpty(),
-                this::setChanged);
+                this::onStorageChanged);
+    }
+
+    /**
+     * 仓室内物品/流体/化学品/能量发生变化：标记存档，并通知已链接的控制器
+     * 在下一 tick 重新评估配方（空闲机器不再每 tick 扫描）。
+     */
+    private void onStorageChanged() {
+        this.setChanged();
+        MultiblockControllerBlockEntity controller = this.linkedController();
+        if (controller != null) {
+            controller.requestRecipeScan();
+        }
     }
 
     // ------------------------------------------------------------------
@@ -299,7 +316,7 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
      */
     @Nullable
     public MultiblockControllerBlockEntity linkedController() {
-        if (this.level == null || this.controllerPos == null) {
+        if (this.level == null || this.controllerPos == null || !this.level.isLoaded(this.controllerPos)) {
             return null;
         }
         return this.level.getBlockEntity(this.controllerPos) instanceof MultiblockControllerBlockEntity controller
@@ -413,51 +430,84 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
         return this.chemicalTank;
     }
 
-    @Override
     public long feVoltage() {
         return this.machineLevel == null ? 0L : this.machineLevel.voltage().voltage();
     }
 
     @Override
-    public boolean acceptsFePacket(long packetVoltage) {
-        return this.partType == MultiblockPartType.ENERGY_INPUT
-                && this.energyStorage != null
-                && packetVoltage <= this.feVoltage()
-                && this.energyStorage.getEnergyStored() < this.energyStorage.getMaxEnergyStored();
+    public long inputVoltage() {
+        return this.feVoltage();
     }
 
     @Override
-    public int acceptFePacket(long packetVoltage, int fe) {
+    public long inputAmperage() {
+        return this.partType == MultiblockPartType.ENERGY_INPUT ? this.amp : 0L;
+    }
+
+    @Override
+    public long outputVoltage() {
+        return this.feVoltage();
+    }
+
+    @Override
+    public long outputAmperage() {
+        return this.partType == MultiblockPartType.ENERGY_OUTPUT ? this.amp : 0L;
+    }
+
+    @Override
+    public long storedFe() {
+        return this.energyStorage == null ? 0L : this.energyStorage.getEnergyStored();
+    }
+
+    @Override
+    public long capacityFe() {
+        return this.energyStorage == null ? 0L : this.energyStorage.getMaxEnergyStored();
+    }
+
+    @Override
+    public boolean acceptsFeFrom(Direction face) {
+        return this.partType == MultiblockPartType.ENERGY_INPUT && this.ioFace() == face;
+    }
+
+    @Override
+    public boolean outputsFeTo(Direction face) {
+        return this.partType == MultiblockPartType.ENERGY_OUTPUT && this.ioFace() == face;
+    }
+
+    @Override
+    public long acceptFe(long packetVoltage, long amperage) {
         if (this.partType != MultiblockPartType.ENERGY_INPUT || this.energyStorage == null) {
-            return 0;
+            return 0L;
         }
-        if (packetVoltage > this.feVoltage()) {
+        if (packetVoltage > this.inputVoltage()) {
             this.overvoltageExplode();
-            return 0;
+            return 0L;
         }
-        this.energyStorage.packetAllowed = true;
-        int accepted;
-        try {
-            accepted = this.energyStorage.receiveEnergy(fe, false);
-        } finally {
-            this.energyStorage.packetAllowed = false;
+        if (packetVoltage <= 0L) {
+            return 0L;
         }
-        if (accepted > 0) {
-            this.setChanged();
+        long space = capacityFe() - storedFe();
+        long amps = Math.min(Math.min(amperage, this.inputAmperage()), space / packetVoltage);
+        if (amps <= 0L) {
+            return 0L;
         }
-        return accepted;
+        this.energyStorage.receivePacket(packetVoltage * amps);
+        return amps;
     }
 
     @Override
-    public int extractFePacket(int maxFe) {
-        if (this.partType != MultiblockPartType.ENERGY_OUTPUT || this.energyStorage == null || maxFe <= 0) {
-            return 0;
+    public long extractFe(long packetVoltage, long amperage) {
+        if (this.partType != MultiblockPartType.ENERGY_OUTPUT || this.energyStorage == null
+                || packetVoltage <= 0L) {
+            return 0L;
         }
-        int extracted = this.energyStorage.extractEnergy(maxFe, false);
-        if (extracted > 0) {
-            this.setChanged();
+        long amps = Math.min(amperage, storedFe() / packetVoltage);
+        if (amps <= 0L) {
+            return 0L;
         }
-        return extracted;
+        int extracted = this.energyStorage.extractEnergy(
+                (int) Math.min(Integer.MAX_VALUE, packetVoltage * amps), false);
+        return extracted / packetVoltage;
     }
 
     @Override
@@ -469,7 +519,7 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
                 this.worldPosition.getZ() + 0.5D, 2.0F, net.minecraft.world.level.Level.ExplosionInteraction.BLOCK);
     }
 
-    /** 对外只读能量视图：外部 FE/严格能量不能插入，也不能抽取（电缆走 acceptFePacket/extractFePacket）。 */
+    /** 对外只读能量视图：外部 FE/严格能量不能插入，也不能抽取（电缆走 acceptFe/extractFe）。 */
     public net.neoforged.neoforge.energy.IEnergyStorage externalEnergyStorage() {
         HatchEnergyStorage storage = this.energyStorage;
         if (storage == null) {
@@ -762,63 +812,6 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
         }
         this.chemicalTank.insert(taken, Action.EXECUTE, AutomationType.MANUAL);
         this.setChanged();
-    }
-
-    private void pullEnergy(Direction face, BlockPos target) {
-        if (this.energyStorage == null || this.level == null) {
-            return;
-        }
-        long neededFe = this.energyStorage.getMaxEnergyStored() - this.energyStorage.getEnergyStored();
-        if (neededFe <= 0L) {
-            return;
-        }
-        // Mek 线缆只认严格能量（J），优先走它；其余模组走 NeoForge FE。
-        IStrictEnergyHandler strict = this.level.getCapability(
-                mekanism.common.capabilities.Capabilities.STRICT_ENERGY.block(),
-                target, face.getOpposite());
-        if (strict != null) {
-            long availableJ = strict.extractEnergy(Math.round(neededFe * 2.5D), Action.SIMULATE);
-            if (availableJ <= 0L) {
-                return;
-            }
-            int wouldAccept = this.energyStorage.receiveEnergy(
-                    (int) Math.min(Integer.MAX_VALUE, Math.round(availableJ / 2.5D)), true);
-            if (wouldAccept <= 0) {
-                return;
-            }
-            long taken = strict.extractEnergy(Math.round(wouldAccept * 2.5D), Action.EXECUTE);
-            if (taken > 0L) {
-                this.energyStorage.packetAllowed = true;
-                try {
-                    this.energyStorage.receiveEnergy(
-                            (int) Math.min(Integer.MAX_VALUE, Math.round(taken / 2.5D)), false);
-                } finally {
-                    this.energyStorage.packetAllowed = false;
-                }
-                this.setChanged();
-            }
-            return;
-        }
-        IEnergyStorage source = this.level.getCapability(
-                net.neoforged.neoforge.capabilities.Capabilities.EnergyStorage.BLOCK,
-                target, face.getOpposite());
-        if (source == null) {
-            return;
-        }
-        int available = source.extractEnergy((int) Math.min(Integer.MAX_VALUE, neededFe), true);
-        if (available <= 0) {
-            return;
-        }
-        int taken = source.extractEnergy(available, false);
-        if (taken > 0) {
-            this.energyStorage.packetAllowed = true;
-            try {
-                this.energyStorage.receiveEnergy(taken, false);
-            } finally {
-                this.energyStorage.packetAllowed = false;
-            }
-            this.setChanged();
-        }
     }
 
     // ------------------------------------------------------------------
@@ -1128,10 +1121,10 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
         }
         MachineItemHandler fresh = switch (this.partType) {
             case ITEM_INPUT, STEAM_ITEM_INPUT ->
-                    new MachineItemHandler(limits(expected), List.of(), this::setChanged);
+                    new MachineItemHandler(limits(expected), List.of(), this::onStorageChanged);
             case ITEM_OUTPUT, STEAM_ITEM_OUTPUT ->
-                    new MachineItemHandler(List.of(), limits(expected), this::setChanged);
-            default -> new MachineItemHandler(limits(1), limits(1), this::setChanged);
+                    new MachineItemHandler(List.of(), limits(expected), this::onStorageChanged);
+            default -> new MachineItemHandler(limits(1), limits(1), this::onStorageChanged);
         };
         int copy = Math.min(this.items.getSlots(), fresh.getSlots());
         for (int slot = 0; slot < copy; slot++) {
@@ -1309,7 +1302,6 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
 
         private final boolean receive;
         private final boolean extract;
-        private boolean packetAllowed;
         private final Runnable onChanged;
 
         public HatchEnergyStorage(long capacity, boolean receive, boolean extract, Runnable onChanged) {
@@ -1322,15 +1314,19 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
 
         @Override
         public int receiveEnergy(int toReceive, boolean simulate) {
-            // 只有本模组电缆按能量包规则注入时才允许写入
-            if (!this.receive || !this.packetAllowed) {
-                return 0;
+            // 外部 FE / Mek 严格能量不能直接写入：只有本模组电缆按能量包规则注入（receivePacket）才收。
+            return 0;
+        }
+
+        /**
+         * 按能量包写入（已经过电压/安培校验）。
+         */
+        public void receivePacket(long amount) {
+            if (!this.receive || amount <= 0L) {
+                return;
             }
-            int received = super.receiveEnergy(toReceive, simulate);
-            if (received > 0 && !simulate) {
-                this.changed();
-            }
-            return received;
+            this.energy = (int) Math.min(this.getMaxEnergyStored(), this.energy + amount);
+            this.changed();
         }
 
         @Override

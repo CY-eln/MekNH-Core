@@ -2,7 +2,7 @@
   "type": "meknh_core:machine",
   "id": "meknh_core:extractor",
   "level": "ULV",
-  "time": "1.6s",
+  "time": "2s",
   "energy": 0.5,
   "input": [
     {"type": "item", "ingredient": "minecraft:snowball", "count": 1}

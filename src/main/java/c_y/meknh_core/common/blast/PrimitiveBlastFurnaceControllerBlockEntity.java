@@ -29,7 +29,10 @@ import net.neoforged.neoforge.items.ItemStackHandler;
 
 /** Solid-fuel GT primitive furnace: no energy, steam, fluid or overclock processing. */
 public class PrimitiveBlastFurnaceControllerBlockEntity extends MultiblockControllerBlockEntity implements MultiblockControllerGui, DismantleAware {
-    private final MachineItemHandler items = new MachineItemHandler(List.of(64,64,64), List.of(64,64,64), this::setChanged);
+    private final MachineItemHandler items = new MachineItemHandler(List.of(64,64,64), List.of(64,64,64), this::onOwnStorageChanged);
+    /** 扫描时预留的输入副本与输出空间，进度推进期间复用，避免每 tick 重建。 */
+    private final ItemStackHandler reservedInputs = new ItemStackHandler(3);
+    private final MachineItemHandler reservedOutputs = new MachineItemHandler(List.of(), List.of(64,64,64), () -> {});
     private int blastProgress, blastTotalTicks;
     private ResourceLocation recipeId;
     private MachineRecipe previousRecipe;
@@ -92,42 +95,60 @@ public class PrimitiveBlastFurnaceControllerBlockEntity extends MultiblockContro
         setActiveState(false);
     }
     @Override protected void tickRecipe(Level world) {
-        // Fresh lookup every tick deliberately avoids stale input/reload caches.
-        ItemStackHandler remaining = new ItemStackHandler(3);
-        for (int i = 0; i < 3; i++) remaining.setStackInSlot(i, items.getStackInSlot(i).copy());
-        var holder = MachineRecipeLookup.find(world, definition().id(), VoltageTier.ULV, new MachineRecipeInput(remaining, null, null));
-        if (holder == null) { resetProgress(); return; }
-        MachineRecipe recipe = holder.value();
-        // Reserve inputs cumulatively too: overlapping ingredient predicates cannot double-spend a stack.
-        MachineRecipeInput input = new MachineRecipeInput(remaining, null, null);
-        for (var ingredient : recipe.inputs()) {
-            if (!(ingredient instanceof MachineIngredient.Item item) || !input.removeItems(item.ingredient(), item.count())) {
-                resetProgress(); return;
+        // 只在输入/输出变化、结构变化或配方重载后重新扫描；进度推进期间直接复用预留结果。
+        if (this.takeRecipeScanRequest()) {
+            ItemStackHandler remaining = this.reservedInputs;
+            for (int i = 0; i < 3; i++) remaining.setStackInSlot(i, items.getStackInSlot(i).copy());
+            var holder = MachineRecipeLookup.find(world, definition().id(), VoltageTier.ULV,
+                    new MachineRecipeInput(remaining, null, null));
+            if (holder == null) { resetProgress(); return; }
+            MachineRecipe recipe = holder.value();
+            // Reserve inputs cumulatively too: overlapping ingredient predicates cannot double-spend a stack.
+            MachineRecipeInput input = new MachineRecipeInput(remaining, null, null);
+            for (var ingredient : recipe.inputs()) {
+                if (!(ingredient instanceof MachineIngredient.Item item) || !input.removeItems(item.ingredient(), item.count())) {
+                    resetProgress(); return;
+                }
             }
-        }
-        MachineItemHandler reserved = new MachineItemHandler(List.of(), List.of(64,64,64), () -> {});
-        for (int i = 0; i < 3; i++) reserved.setStackInSlot(i, items.getStackInSlot(i + 3).copy());
-        // Execute on a shadow inventory, not independent simulate calls competing for the same space.
-        for (var product : recipe.outputs()) {
-            if (!(product instanceof MachineProduct.ItemProduct item)) { resetProgress(); return; }
-            var type = MachineProduct.findItem(item.id());
-            if (type == null || reserved.insertOutput(new ItemStack(type, item.count()), false) != item.count()) {
-                resetProgress(); return;
+            MachineItemHandler reserved = this.reservedOutputs;
+            for (int i = 0; i < 3; i++) reserved.setStackInSlot(i, items.getStackInSlot(i + 3).copy());
+            // Execute on a shadow inventory, not independent simulate calls competing for the same space.
+            for (var product : recipe.outputs()) {
+                if (!(product instanceof MachineProduct.ItemProduct item)) { resetProgress(); return; }
+                var type = MachineProduct.findItem(item.id());
+                if (type == null || reserved.insertOutput(new ItemStack(type, item.count()), false) != item.count()) {
+                    resetProgress(); return;
+                }
             }
+            if (!holder.id().equals(recipeId) || previousRecipe != null && previousRecipe != recipe) blastProgress = 0;
+            recipeId = holder.id();
+            previousRecipe = recipe;
+            blastTotalTicks = Math.max(1, recipe.time() > 0 ? recipe.time() : definition().time());
         }
-        if (!holder.id().equals(recipeId) || previousRecipe != null && previousRecipe != recipe) blastProgress = 0;
-        recipeId = holder.id();
-        previousRecipe = recipe;
-        blastTotalTicks = Math.max(1, recipe.time() > 0 ? recipe.time() : definition().time());
+        if (previousRecipe == null) {
+            setActiveState(false);
+            return;
+        }
         workedThisTick = true;
         setActiveState(true);
         if (++blastProgress >= blastTotalTicks) {
             // No callbacks can mutate inventory between reservation and commit on this server thread.
-            for (int i = 0; i < 3; i++) items.setStackInSlot(i, remaining.getStackInSlot(i));
-            for (var product : recipe.outputs()) this.produce(product, world.random, 1);
+            for (int i = 0; i < 3; i++) items.setStackInSlot(i, this.reservedInputs.getStackInSlot(i).copy());
+            for (var product : previousRecipe.outputs()) this.produce(product, world.random, 1);
             blastProgress = 0;
+            previousRecipe = null;
+            // 本炉完成：下一 tick 按剩余输入重新扫描。
+            requestRecipeScan();
         }
         setChanged();
+    }
+
+    /**
+     * 控制器自己的输入/输出槽变化：通知下一 tick 重扫。
+     */
+    private void onOwnStorageChanged() {
+        this.setChanged();
+        this.requestRecipeScan();
     }
     /** 拆除掉落已经写入完整 NBT，移除方块时不再重复掉库存。 */
     @Override

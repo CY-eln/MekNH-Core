@@ -53,6 +53,11 @@ public final class MachineRecipeLookup {
     private static final Map<SmeltKey, RecipeHolder<MachineRecipe>> SMELTING_CACHE = new HashMap<>();
     /** 借用别的配方族时，按「本机器 + 被借用的配方」缓存派生出来的配方。 */
     private static final Map<AliasKey, RecipeHolder<MachineRecipe>> ALIAS_CACHE = new HashMap<>();
+    /**
+     * 配方表重载代次。空闲机器缓存上一次看到的代次，代次变化时重新扫描一次；
+     * 这样既不用每 tick 查配方，也不会在 {@code /reload} 后抱着旧配方不放。
+     */
+    private static long reloadGeneration;
 
     private record SmeltKey(ResourceLocation machine, Item item) {
     }
@@ -271,6 +276,22 @@ public final class MachineRecipeLookup {
         cachedIndex = Map.of();
         SMELTING_CACHE.clear();
         ALIAS_CACHE.clear();
+    }
+
+    /**
+     * 当前配方重载代次。
+     */
+    public static long reloadGeneration() {
+        return reloadGeneration;
+    }
+
+    /**
+     * 配方表被替换（服务端加载、{@code /reload}、客户端配方同步）时调用：
+     * 清空派生缓存并递增代次，空闲机器下一 tick 会重新扫描一次。
+     */
+    public static void onRecipeReload() {
+        invalidate();
+        reloadGeneration++;
     }
 
     private static Map<ResourceLocation, List<RecipeHolder<MachineRecipe>>> index(RecipeManager manager) {

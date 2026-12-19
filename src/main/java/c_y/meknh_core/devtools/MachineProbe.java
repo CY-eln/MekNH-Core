@@ -2,13 +2,16 @@ package c_y.meknh_core.devtools;
 
 import c_y.meknh_core.api.machine.MachineDefinition;
 import c_y.meknh_core.api.machine.MachineItemHandler;
+import c_y.meknh_core.api.pipe.PipeConnections;
 import c_y.meknh_core.api.recipe.MachineIngredient;
 import c_y.meknh_core.api.recipe.MachineProduct;
 import c_y.meknh_core.api.recipe.MachineRecipe;
+import c_y.meknh_core.api.tool.ToolGrid;
 import c_y.meknh_core.common.data.overclock.Overclock;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.common.data.voltage.VoltageTier;
 import c_y.meknh_core.common.machine.steam.SteamVariant;
+import c_y.meknh_core.common.recipe.AutoCompression;
 import c_y.meknh_core.common.recipe.MachineOutput;
 import c_y.meknh_core.common.recipe.MachineRecipeInput;
 import c_y.meknh_core.decor.description.MachineNames;
@@ -19,18 +22,32 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import mekanism.api.chemical.ChemicalStack;
+import mekanism.common.item.ItemConfigurator.ConfiguratorMode;
+import mekanism.common.lib.transmitter.ConnectionType;
 import net.minecraft.SharedConstants;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.NonNullList;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.ShapedRecipe;
+import net.minecraft.world.item.crafting.ShapedRecipePattern;
+import net.minecraft.world.item.crafting.ShapelessRecipe;
+import net.minecraft.world.level.block.Blocks;
 import net.neoforged.neoforge.fluids.FluidStack;
 
 /**
@@ -60,8 +77,10 @@ public final class MachineProbe {
         Map<ResourceLocation, MachineDefinition> machines = loadMachines();
         checkFormulas(machines);
         checkItemHandler();
+        checkToolGrid();
         checkEnergySerialization();
         checkSyntheticRecipe(machines);
+        checkAutoCompressionTakeover();
 
         List<Path> recipes = listJson(RECIPE_DIR);
         if (recipes.isEmpty()) {
@@ -133,6 +152,18 @@ public final class MachineProbe {
         check("low steam 2FE => 2mB", MachineLevel.steam(SteamVariant.LOW).steamPerTick(2L) == 2L);
         check("high steam 2FE => 4mB", MachineLevel.steam(SteamVariant.HIGH).steamPerTick(2L) == 4L);
 
+        // GT 式电网：等级序号与过压升温（和格雷 EnergyNetHandler 的公式一致）
+        check("ULV tier index", c_y.meknh_core.common.pipe.FeEnergyNet.tierIndex(8L) == 0);
+        check("MV tier index", c_y.meknh_core.common.pipe.FeEnergyNet.tierIndex(128L) == 2);
+        check("1 tier overvoltage => 36K",
+                c_y.meknh_core.common.pipe.FeEnergyNet.overvoltageHeat(32L, 8L) == 36);
+        check("2 tier overvoltage => 67K",
+                c_y.meknh_core.common.pipe.FeEnergyNet.overvoltageHeat(128L, 8L) == 67);
+        check("4 tier overvoltage => 98K",
+                c_y.meknh_core.common.pipe.FeEnergyNet.overvoltageHeat(2048L, 8L) == 98);
+        check("same tier does not heat",
+                c_y.meknh_core.common.pipe.FeEnergyNet.overvoltageHeat(128L, 128L) == 0);
+
         check("LV internal id", ("lv_" + definition.id().getPath()).equals(
                 MachineNames.internalPath(definition.id(), MachineLevel.electric(VoltageTier.LV))));
         check("low steam internal id", ("lp_steam_" + definition.id().getPath()).equals(
@@ -169,6 +200,100 @@ public final class MachineProbe {
         check("external cannot extract input", external.extractItem(0, 1, true).isEmpty());
         check("external can extract output", !external.extractItem(2, 1, true).isEmpty());
         check("internal can take input back (GUI)", !handler.extractItem(0, 1, true).isEmpty());
+
+        // 空闲机器的事件触发需要区分输入槽和输出槽，这里把带槽位号的回调契约测出来。
+        java.util.concurrent.atomic.AtomicInteger lastSlot = new java.util.concurrent.atomic.AtomicInteger(-1);
+        MachineItemHandler evented = new MachineItemHandler(List.of(64), List.of(64), () -> {
+        }, lastSlot::set);
+        evented.setStackInSlot(0, new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 1));
+        check("slot callback reports input slot", lastSlot.get() == 0);
+        evented.setStackInSlot(1, new ItemStack(net.minecraft.world.item.Items.IRON_INGOT, 1));
+        check("slot callback reports output slot", lastSlot.get() == 1);
+    }
+
+    /**
+     * 工具九宫格的面内坐标映射：中心=正面，四边=相邻方向，四角=背面；
+     * 与格雷 {@code determineWrenchingSide} 的 25%/50%/25% 切分一致。
+     */
+    private static void checkToolGrid() {
+        check("grid SOUTH center", ToolGrid.gridDirection(Direction.SOUTH, 0.5F, 0.5F) == Direction.SOUTH);
+        check("grid SOUTH top", ToolGrid.gridDirection(Direction.SOUTH, 0.5F, 0.9F) == Direction.UP);
+        check("grid SOUTH bottom", ToolGrid.gridDirection(Direction.SOUTH, 0.5F, 0.1F) == Direction.DOWN);
+        check("grid SOUTH left", ToolGrid.gridDirection(Direction.SOUTH, 0.1F, 0.5F) == Direction.WEST);
+        check("grid SOUTH right", ToolGrid.gridDirection(Direction.SOUTH, 0.9F, 0.5F) == Direction.EAST);
+        check("grid SOUTH corner is back", ToolGrid.gridDirection(Direction.SOUTH, 0.1F, 0.1F) == Direction.NORTH);
+        check("grid NORTH corner is back", ToolGrid.gridDirection(Direction.NORTH, 0.9F, 0.9F) == Direction.SOUTH);
+        check("grid UP center", ToolGrid.gridDirection(Direction.UP, 0.5F, 0.5F) == Direction.UP);
+        check("grid UP left", ToolGrid.gridDirection(Direction.UP, 0.1F, 0.5F) == Direction.WEST);
+        check("grid UP north", ToolGrid.gridDirection(Direction.UP, 0.5F, 0.1F) == Direction.NORTH);
+        check("grid UP south", ToolGrid.gridDirection(Direction.UP, 0.5F, 0.9F) == Direction.SOUTH);
+        check("grid UP corner is back", ToolGrid.gridDirection(Direction.UP, 0.1F, 0.9F) == Direction.DOWN);
+        check("grid DOWN corner is back", ToolGrid.gridDirection(Direction.DOWN, 0.9F, 0.1F) == Direction.UP);
+        check("grid EAST center", ToolGrid.gridDirection(Direction.EAST, 0.5F, 0.5F) == Direction.EAST);
+        check("grid EAST north", ToolGrid.gridDirection(Direction.EAST, 0.1F, 0.5F) == Direction.NORTH);
+        check("grid EAST south", ToolGrid.gridDirection(Direction.EAST, 0.9F, 0.5F) == Direction.SOUTH);
+        check("grid EAST up", ToolGrid.gridDirection(Direction.EAST, 0.5F, 0.9F) == Direction.UP);
+        check("grid EAST down", ToolGrid.gridDirection(Direction.EAST, 0.5F, 0.1F) == Direction.DOWN);
+        check("grid EAST corner is back", ToolGrid.gridDirection(Direction.EAST, 0.9F, 0.1F) == Direction.WEST);
+        check("grid WEST corner is back", ToolGrid.gridDirection(Direction.WEST, 0.1F, 0.9F) == Direction.EAST);
+
+        check("grid wrench side split low", ToolGrid.splitLow() == 0.25F);
+        check("grid wrench side split high", ToolGrid.splitHigh() == 0.75F);
+        check("grid rotate NORTH->EAST", ToolGrid.clockwiseSteps(Direction.NORTH, Direction.EAST) == 1);
+        check("grid rotate EAST->NORTH", ToolGrid.clockwiseSteps(Direction.EAST, Direction.NORTH) == 3);
+        check("grid rotate vertical ignored", ToolGrid.clockwiseSteps(Direction.UP, Direction.DOWN) == -1);
+        check("grid rotate keeps up", ToolGrid.rotateAroundY(Direction.UP, 1) == Direction.UP);
+        check("grid rotate horizontal", ToolGrid.rotateAroundY(Direction.NORTH, 1) == Direction.EAST);
+        check("grid pipe rejects rotate mode", !ToolGrid.supportsPipeGrid(ConfiguratorMode.ROTATE));
+        check("grid pipe allows item config", ToolGrid.supportsPipeGrid(ConfiguratorMode.CONFIGURATE_ITEMS));
+        check("grid pipe allows fluid config", ToolGrid.supportsPipeGrid(ConfiguratorMode.CONFIGURATE_FLUIDS));
+        check("grid pipe allows chemical config", ToolGrid.supportsPipeGrid(ConfiguratorMode.CONFIGURATE_CHEMICALS));
+        check("grid pipe allows energy config", ToolGrid.supportsPipeGrid(ConfiguratorMode.CONFIGURATE_ENERGY));
+        check("grid pipe allows heat config", ToolGrid.supportsPipeGrid(ConfiguratorMode.CONFIGURATE_HEAT));
+        check("grid pipe rejects wrench mode", !ToolGrid.supportsPipeGrid(ConfiguratorMode.WRENCH));
+        check("grid pipe rejects empty mode", !ToolGrid.supportsPipeGrid(ConfiguratorMode.EMPTY));
+        check("grid null target is not pipe", !ToolGrid.isPipe(null));
+        check("grid null target is not steam machine", !ToolGrid.isSteamMachine(null));
+        check("pipe shift from NONE -> NORMAL",
+                PipeConnections.nextForConfigClick(ConnectionType.NONE, true) == ConnectionType.NORMAL);
+        check("pipe shift from NORMAL -> NONE",
+                PipeConnections.nextForConfigClick(ConnectionType.NORMAL, true) == ConnectionType.NONE);
+        check("pipe shift from PULL -> NORMAL",
+                PipeConnections.nextForConfigClick(ConnectionType.PULL, true) == ConnectionType.NORMAL);
+        check("pipe shift from PUSH -> NORMAL",
+                PipeConnections.nextForConfigClick(ConnectionType.PUSH, true) == ConnectionType.NORMAL);
+        check("pipe click from NONE -> PULL",
+                PipeConnections.nextForConfigClick(ConnectionType.NONE, false) == ConnectionType.PULL);
+        check("pipe click from NORMAL -> PULL",
+                PipeConnections.nextForConfigClick(ConnectionType.NORMAL, false) == ConnectionType.PULL);
+        check("pipe click from PULL -> PUSH",
+                PipeConnections.nextForConfigClick(ConnectionType.PULL, false) == ConnectionType.PUSH);
+        check("pipe click from PUSH -> PULL",
+                PipeConnections.nextForConfigClick(ConnectionType.PUSH, false) == ConnectionType.PULL);
+        check("grid rotate hopper", ToolGrid.canRotate(Blocks.HOPPER.defaultBlockState()));
+        check("grid hopper down valid", ToolGrid.canRotateTo(Blocks.HOPPER.defaultBlockState(), Direction.DOWN));
+        check("grid hopper up invalid", !ToolGrid.canRotateTo(Blocks.HOPPER.defaultBlockState(), Direction.UP));
+        check("grid hopper facing read", ToolGrid.facing(Blocks.HOPPER.defaultBlockState()) == Direction.DOWN);
+        check("grid rotate chest", ToolGrid.canRotate(Blocks.CHEST.defaultBlockState()));
+        check("grid chest vertical invalid", !ToolGrid.canRotateTo(Blocks.CHEST.defaultBlockState(), Direction.UP));
+        check("grid rotate dispenser", ToolGrid.canRotate(Blocks.DISPENSER.defaultBlockState()));
+        check("grid dispenser vertical valid", ToolGrid.canRotateTo(Blocks.DISPENSER.defaultBlockState(), Direction.UP));
+        check("grid rotate bed excluded", !ToolGrid.canRotate(Blocks.WHITE_BED.defaultBlockState()));
+        check("grid rotate door excluded", !ToolGrid.canRotate(Blocks.OAK_DOOR.defaultBlockState()));
+
+        BlockPos origin = BlockPos.ZERO;
+        check("grid face SOUTH x", ToolGrid.faceX(origin, Direction.SOUTH, 0.25F, 0.5F, 0.0F) == 0.25F);
+        check("grid face SOUTH y", ToolGrid.faceY(origin, Direction.SOUTH, 0.25F, 0.5F, 0.0F) == 0.5F);
+        check("grid face SOUTH z", ToolGrid.faceZ(origin, Direction.SOUTH, 0.25F, 0.5F, 0.0F) == 1.0F);
+        check("grid face UP x", ToolGrid.faceX(origin, Direction.UP, 0.25F, 0.75F, 0.0F) == 0.25F);
+        check("grid face UP y", ToolGrid.faceY(origin, Direction.UP, 0.25F, 0.75F, 0.0F) == 1.0F);
+        check("grid face UP z", ToolGrid.faceZ(origin, Direction.UP, 0.25F, 0.75F, 0.0F) == 0.75F);
+        check("grid face EAST x", ToolGrid.faceX(origin, Direction.EAST, 0.25F, 0.75F, 0.0F) == 1.0F);
+        check("grid face EAST y", ToolGrid.faceY(origin, Direction.EAST, 0.25F, 0.75F, 0.0F) == 0.75F);
+        check("grid face EAST z", ToolGrid.faceZ(origin, Direction.EAST, 0.25F, 0.75F, 0.0F) == 0.25F);
+        check("grid face offset outward",
+                ToolGrid.faceZ(origin, Direction.SOUTH, 0.25F, 0.5F, 0.5F) == 1.5F
+                        && ToolGrid.faceX(origin, Direction.WEST, 0.25F, 0.5F, 0.5F) == -0.5F);
     }
 
     /**
@@ -232,11 +357,224 @@ public final class MachineProbe {
         check("energy restored from int tag", restored.getEnergyStored() == 777);
     }
 
-    private static void checkRecipe(Path path, Map<ResourceLocation, MachineDefinition> machines) {        MachineRecipe recipe;
+    /**
+     * {@code auto_compression} 配置走自己的 Codec；这里只校验结构，规则匹配在游戏里由
+     * {@code AutoCompression.process} 处理。
+     */
+    /**
+     * 用原版物品搭一组手搓压缩/解压配方，验证接管逻辑：命中规则的删手搓并补机器配方，
+     * 没命中的（工作台、铁活板门、原木→木板）保持原样，压缩关系还能补出额外的机器解压。
+     */
+    private static void checkAutoCompressionTakeover() {
+        String configJson = """
+                {
+                  "type": "meknh_core:auto_compression",
+                  "keep_manual": false,
+                  "rules": [
+                    {
+                      "machine": "meknh_core:compressor",
+                      "level": "ULV",
+                      "time": "5s",
+                      "energy": 0.25,
+                      "counts": [9, 4],
+                      "whitelist": [
+                        { "items": ["minecraft:iron_ingot", "minecraft:gold_ingot", "minecraft:copper_ingot"], "direction": "compress" }
+                      ],
+                      "blacklist": [
+                        { "items": ["minecraft:iron_trapdoor"], "direction": "compress" }
+                      ]
+                    },
+                    {
+                      "machine": "meknh_core:macerator",
+                      "level": "ULV",
+                      "time": "5s",
+                      "energy": 0.25,
+                      "whitelist": [
+                        { "items": ["minecraft:iron_nugget"], "direction": "decompress" }
+                      ]
+                    },
+                    {
+                      "machine": "meknh_core:forge_hammer",
+                      "level": "ULV",
+                      "time": "5s",
+                      "energy": 0.25,
+                      "whitelist": [
+                        { "items": ["minecraft:iron_ingot", "minecraft:gold_ingot", "minecraft:copper_ingot"], "direction": "decompress" }
+                      ]
+                    },
+                    {
+                      "machine": "meknh_core:macerator",
+                      "level": "ULV",
+                      "time": "5s",
+                      "energy": 0.25,
+                      "blacklist": [
+                        { "items": ["minecraft:coal"], "direction": "decompress" }
+                      ]
+                    }
+                  ]
+                }
+                """;
+        c_y.meknh_core.api.recipe.AutoCompressionRecipe config =
+                c_y.meknh_core.api.recipe.AutoCompressionRecipe.CODEC.codec()
+                        .parse(JsonOps.INSTANCE, JsonParser.parseString(configJson)).getOrThrow();
+        List<RecipeHolder<?>> input = baseTakeoverRecipes(config);
+        List<RecipeHolder<?>> result = AutoCompression.process(input);
+
+        check("takeover removes compress hand recipe", !hasRecipeId(result, "test:compress_iron_block"));
+        check("takeover keeps trapdoor hand recipe", hasRecipeId(result, "test:compress_iron_trapdoor"));
+        check("takeover keeps crafting table hand recipe", hasRecipeId(result, "test:crafting_table"));
+        check("takeover removes decompress hand recipe", !hasRecipeId(result, "test:decompress_iron_block"));
+        check("takeover keeps log->planks hand recipe", hasRecipeId(result, "test:log_to_planks"));
+        check("takeover removes shaped 1x1 decompress",
+                !hasRecipeId(result, "test:decompress_copper_block_shaped"));
+        check("takeover consumes config recipe", !hasRecipeId(result, "meknh_core:auto_compression"));
+        check("takeover adds compressor recipe",
+                hasMachineRecipe(result, "meknh_core:compressor", Items.IRON_INGOT, 9, Items.IRON_BLOCK, 1));
+        check("takeover adds forge hammer recipe",
+                hasMachineRecipe(result, "meknh_core:forge_hammer", Items.IRON_BLOCK, 1, Items.IRON_INGOT, 9));
+        check("takeover adds macerator recipe",
+                hasMachineRecipe(result, "meknh_core:macerator", Items.IRON_INGOT, 1, Items.IRON_NUGGET, 9));
+        check("takeover removes shaped 1x1 source but adds its machine recipe",
+                hasMachineRecipe(result, "meknh_core:forge_hammer", Items.COPPER_BLOCK, 1, Items.COPPER_INGOT, 9));
+        check("extra decompress from compression relation",
+                hasMachineRecipe(result, "meknh_core:forge_hammer", Items.GOLD_BLOCK, 1, Items.GOLD_INGOT, 9));
+
+        String keepManualJson = configJson.replace("\"keep_manual\": false", "\"keep_manual\": true");
+        c_y.meknh_core.api.recipe.AutoCompressionRecipe keepManual =
+                c_y.meknh_core.api.recipe.AutoCompressionRecipe.CODEC.codec()
+                        .parse(JsonOps.INSTANCE, JsonParser.parseString(keepManualJson)).getOrThrow();
+        List<RecipeHolder<?>> additive = AutoCompression.process(baseTakeoverRecipes(keepManual));
+        check("keep_manual keeps hand recipe", hasRecipeId(additive, "test:compress_iron_block"));
+        check("keep_manual still adds machine recipe",
+                hasMachineRecipe(additive, "meknh_core:compressor", Items.IRON_INGOT, 9, Items.IRON_BLOCK, 1));
+    }
+
+    private static List<RecipeHolder<?>> baseTakeoverRecipes(c_y.meknh_core.api.recipe.AutoCompressionRecipe config) {
+        List<RecipeHolder<?>> recipes = new ArrayList<>();
+        recipes.add(new RecipeHolder<>(ResourceLocation.parse("meknh_core:auto_compression"), config));
+        recipes.add(shapelessRecipe("test:compress_iron_block", new ItemStack(Items.IRON_BLOCK),
+                repeat(Items.IRON_INGOT, 9)));
+        recipes.add(shapelessRecipe("test:compress_iron_trapdoor", new ItemStack(Items.IRON_TRAPDOOR),
+                repeat(Items.IRON_INGOT, 4)));
+        recipes.add(shapelessRecipe("test:crafting_table", new ItemStack(Items.CRAFTING_TABLE),
+                repeat(Items.OAK_PLANKS, 4)));
+        recipes.add(shapelessRecipe("test:decompress_iron_block", new ItemStack(Items.IRON_INGOT, 9),
+                Items.IRON_BLOCK));
+        recipes.add(shapelessRecipe("test:decompress_iron_ingot", new ItemStack(Items.IRON_NUGGET, 9),
+                Items.IRON_INGOT));
+        recipes.add(shapelessRecipe("test:log_to_planks", new ItemStack(Items.OAK_PLANKS, 4),
+                Items.OAK_LOG));
+        recipes.add(shapedRecipe("test:decompress_copper_block_shaped", new ItemStack(Items.COPPER_INGOT, 9),
+                Items.COPPER_BLOCK));
+        recipes.add(shapelessRecipe("test:compress_gold_block", new ItemStack(Items.GOLD_BLOCK),
+                repeat(Items.GOLD_INGOT, 9)));
+        return recipes;
+    }
+
+    private static boolean hasRecipeId(List<RecipeHolder<?>> recipes, String id) {
+        ResourceLocation target = ResourceLocation.parse(id);
+        for (RecipeHolder<?> holder : recipes) {
+            if (holder.id().equals(target)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasMachineRecipe(List<RecipeHolder<?>> recipes, String machine, Item inputItem,
+                                            int inputCount, Item outputItem, int outputCount) {
+        ResourceLocation machineId = ResourceLocation.parse(machine);
+        ResourceLocation outputId = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(outputItem);
+        for (RecipeHolder<?> holder : recipes) {
+            if (!(holder.value() instanceof MachineRecipe recipe) || !recipe.machine().equals(machineId)) {
+                continue;
+            }
+            if (recipe.inputs().size() != 1 || recipe.outputs().size() != 1) {
+                continue;
+            }
+            if (!(recipe.inputs().get(0) instanceof MachineIngredient.Item input)
+                    || !(recipe.outputs().get(0) instanceof MachineProduct.ItemProduct output)) {
+                continue;
+            }
+            if (input.count() != inputCount || output.count() != outputCount || !output.id().equals(outputId)) {
+                continue;
+            }
+            for (ItemStack stack : input.ingredient().getItems()) {
+                if (stack.getItem() == inputItem) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static RecipeHolder<ShapelessRecipe> shapelessRecipe(String id, ItemStack result, Item... items) {
+        NonNullList<Ingredient> ingredients = NonNullList.create();
+        for (Item item : items) {
+            ingredients.add(Ingredient.of(item));
+        }
+        return new RecipeHolder<>(ResourceLocation.parse(id),
+                new ShapelessRecipe("", CraftingBookCategory.MISC, result, ingredients));
+    }
+
+    private static RecipeHolder<ShapedRecipe> shapedRecipe(String id, ItemStack result, Item ingredientItem) {
+        ShapedRecipePattern pattern = ShapedRecipePattern.of(
+                Map.of('X', Ingredient.of(ingredientItem)), "X");
+        return new RecipeHolder<>(ResourceLocation.parse(id),
+                new ShapedRecipe("", CraftingBookCategory.MISC, pattern, result));
+    }
+
+    private static Item[] repeat(Item item, int count) {
+        Item[] items = new Item[count];
+        Arrays.fill(items, item);
+        return items;
+    }
+
+    private static void checkAutoCompressionConfig(Path path, JsonObject json) {
         try {
-            JsonObject json = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-            recipe = MachineRecipe.CODEC.codec().parse(JsonOps.INSTANCE, json).getOrThrow();
+            c_y.meknh_core.api.recipe.AutoCompressionRecipe config =
+                    c_y.meknh_core.api.recipe.AutoCompressionRecipe.CODEC.codec()
+                            .parse(JsonOps.INSTANCE, json).getOrThrow();
+            check("auto compression config " + path.getFileName() + " parses", true);
+            for (c_y.meknh_core.api.recipe.AutoCompressionRecipe.Rule rule : config.rules()) {
+                check("auto compression rule has filters",
+                        !rule.whitelist().isEmpty() || !rule.blacklist().isEmpty());
+                check("auto compression rule counts are 4/9",
+                        rule.counts().stream().allMatch(count -> count == 4 || count == 9));
+                check("auto compression rule energy is non-negative", rule.energy() >= 0.0D);
+            }
+            var nbt = c_y.meknh_core.api.recipe.AutoCompressionRecipe.CODEC.codec()
+                    .encodeStart(NbtOps.INSTANCE, config).getOrThrow();
+            var roundTrip = c_y.meknh_core.api.recipe.AutoCompressionRecipe.CODEC.codec()
+                    .parse(NbtOps.INSTANCE, nbt).getOrThrow();
+            check("auto compression config " + path.getFileName() + " survives nbt roundtrip",
+                    roundTrip.rules().size() == config.rules().size()
+                            && roundTrip.keepManual() == config.keepManual());
+        } catch (RuntimeException e) {
+            fail("auto compression config " + path + " failed to parse: " + e.getMessage());
+        }
+    }
+
+    private static void checkRecipe(Path path, Map<ResourceLocation, MachineDefinition> machines) {
+        JsonObject json;
+        try {
+            json = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
         } catch (IOException | RuntimeException e) {
+            fail("recipe " + path + " failed to parse: " + e.getMessage());
+            return;
+        }
+        String type = json.has("type") && json.get("type").isJsonPrimitive()
+                ? json.get("type").getAsString() : "";
+        if (!type.equals("meknh_core:machine")) {
+            if (type.equals("meknh_core:auto_compression")) {
+                checkAutoCompressionConfig(path, json);
+            }
+            return;
+        }
+        MachineRecipe recipe;
+        try {
+            recipe = MachineRecipe.CODEC.codec().parse(JsonOps.INSTANCE, json).getOrThrow();
+        } catch (RuntimeException e) {
             fail("recipe " + path + " failed to parse: " + e.getMessage());
             return;
         }

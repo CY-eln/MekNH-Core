@@ -1,6 +1,7 @@
 package c_y.meknh_core.api.machine;
 
 import java.util.List;
+import java.util.function.IntConsumer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.items.ItemStackHandler;
 
@@ -15,8 +16,18 @@ public final class MachineItemHandler extends ItemStackHandler {
     private final int inputSlots;
     private final int[] limits;
     private final Runnable onChanged;
+    private final IntConsumer onSlotChanged;
 
     public MachineItemHandler(List<Integer> inputLimits, List<Integer> outputLimits, Runnable onChanged) {
+        this(inputLimits, outputLimits, onChanged, null);
+    }
+
+    /**
+     * @param onSlotChanged 带槽位号的内容变化回调，可为 {@code null}；
+     *                      机器用它区分「输入槽变化」与「输出槽变化」
+     */
+    public MachineItemHandler(List<Integer> inputLimits, List<Integer> outputLimits, Runnable onChanged,
+                              IntConsumer onSlotChanged) {
         super(inputLimits.size() + outputLimits.size());
         this.inputSlots = inputLimits.size();
         this.limits = new int[inputLimits.size() + outputLimits.size()];
@@ -27,6 +38,7 @@ public final class MachineItemHandler extends ItemStackHandler {
             this.limits[this.inputSlots + slot] = Math.max(1, outputLimits.get(slot));
         }
         this.onChanged = onChanged;
+        this.onSlotChanged = onSlotChanged;
     }
 
     /**
@@ -160,6 +172,9 @@ public final class MachineItemHandler extends ItemStackHandler {
     protected void onContentsChanged(int slot) {
         if (this.onChanged != null) {
             this.onChanged.run();
+        }
+        if (this.onSlotChanged != null) {
+            this.onSlotChanged.accept(slot);
         }
     }
 

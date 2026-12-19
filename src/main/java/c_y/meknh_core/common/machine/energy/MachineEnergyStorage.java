@@ -61,6 +61,19 @@ public class MachineEnergyStorage extends EnergyStorage {
     }
 
     /**
+     * 直接扣除内部电量（电缆按能量包抽取时调用），返回实际扣除量；不足时扣到 0 为止。
+     */
+    public long take(long amount) {
+        if (amount <= 0L) {
+            return 0L;
+        }
+        long taken = Math.min(this.energy, amount);
+        this.energy -= (int) taken;
+        this.changed();
+        return taken;
+    }
+
+    /**
      * 剩余空间是否足够再存入 {@code amount} FE。
      */
     public boolean hasSpaceFor(long amount) {

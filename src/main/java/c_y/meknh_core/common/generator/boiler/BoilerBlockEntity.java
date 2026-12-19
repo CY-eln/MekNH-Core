@@ -4,6 +4,7 @@ import c_y.meknh_core.api.chemical.ChemicalDefinition;
 import c_y.meknh_core.api.chemical.FluidAttributeRegistry;
 import c_y.meknh_core.api.generator.boiler.BoilerDefinition;
 import c_y.meknh_core.api.generator.boiler.BoilerTier;
+import c_y.meknh_core.api.tool.ToolGrid;
 import mekanism.api.Action;
 import mekanism.api.AutomationType;
 import mekanism.api.chemical.BasicChemicalTank;
@@ -446,6 +447,40 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
     }
 
     /**
+     * 当前锅炉是否支持某一类侧面配置。锅炉有物品/流体/化学品（蒸汽）三类输入输出，
+     * 没有能量缓存，因此能量通道不提供配置。
+     */
+    public boolean supportsSideConfig(c_y.meknh_core.common.machine.config.MachineConfigType type) {
+        return type != c_y.meknh_core.common.machine.config.MachineConfigType.ENERGY;
+    }
+
+    /**
+     * 方块朝向被旋转后，把各面的物流配置与输入颜色一起旋转，保持相对面语义。
+     */
+    public void rotateSideConfig(net.minecraft.core.Direction oldFacing,
+                                 net.minecraft.core.Direction newFacing) {
+        int steps = ToolGrid.clockwiseSteps(oldFacing, newFacing);
+        if (steps <= 0) {
+            return;
+        }
+        for (int type = 0; type < this.sideModes.length; type++) {
+            c_y.meknh_core.common.machine.config.SideMode[] oldRow = this.sideModes[type];
+            c_y.meknh_core.common.machine.config.SideMode[] newRow =
+                    new c_y.meknh_core.common.machine.config.SideMode[oldRow.length];
+            for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
+                newRow[ToolGrid.rotateAroundY(side, steps).ordinal()] = oldRow[side.ordinal()];
+            }
+            System.arraycopy(newRow, 0, oldRow, 0, oldRow.length);
+        }
+        int[] oldColors = this.inputColors.clone();
+        for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
+            this.inputColors[ToolGrid.rotateAroundY(side, steps).ordinal()] = oldColors[side.ordinal()];
+        }
+        this.setChanged();
+        this.invalidateSides();
+    }
+
+    /**
      * 锅炉是发电机：化学品（蒸汽）只允许 NONE/OUTPUT；没有能量缓存，能量通道只允许 NONE。
      */
     public boolean allowsSideMode(c_y.meknh_core.common.machine.config.MachineConfigType type,
@@ -525,6 +560,8 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
         if (this.level != null && !this.level.isClientSide) {
             this.level.invalidateCapabilities(this.worldPosition);
             this.level.updateNeighborsAt(this.worldPosition, this.getBlockState().getBlock());
+            // 让客户端拿到新的侧面配置，工具九宫格会显示每一面的状态。
+            this.level.sendBlockUpdated(this.worldPosition, this.getBlockState(), this.getBlockState(), 3);
         }
     }
 

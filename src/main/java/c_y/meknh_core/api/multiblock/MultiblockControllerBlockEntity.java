@@ -128,6 +128,13 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
     private long steamPerTick;
     private boolean running;
     private int idleTicks;
+    /**
+     * 空闲时是否需要重新扫描配方。仓室输入/输出/能量变化、结构变化、
+     * 配方重载等事件会置位；没有事件时不再每 tick 扫描。
+     */
+    private boolean recipeScanPending = true;
+    /** 上次看到的配方重载代次。 */
+    private long seenRecipeReload = -1L;
 
     private String lastError = "";
 
@@ -328,6 +335,11 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         if (world == null || world.isClientSide) {
             return;
         }
+        long recipeGeneration = MachineRecipeLookup.reloadGeneration();
+        if (recipeGeneration != this.seenRecipeReload) {
+            this.seenRecipeReload = recipeGeneration;
+            this.recipeScanPending = true;
+        }
 
         if (this.checkRequested) {
             this.checkRequested = false;
@@ -366,6 +378,24 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
      */
     public void invalidateStructure() {
         this.checkRequested = true;
+    }
+
+    /**
+     * 仓室内容或能量变化后由仓室调用：请求下一 tick 重新评估配方。
+     */
+    protected final void requestRecipeScan() {
+        this.recipeScanPending = true;
+    }
+
+    /**
+     * 取出并清除扫描请求；没有事件时返回 {@code false}。
+     */
+    protected final boolean takeRecipeScanRequest() {
+        if (!this.recipeScanPending) {
+            return false;
+        }
+        this.recipeScanPending = false;
+        return true;
     }
 
     /**
@@ -432,7 +462,12 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         }
         MultiblockStructureClaims.release(world, this.worldPosition);
         MultiblockStructureClaims.claim(world, this.worldPosition, this.definition.share(), claimedCells);
+        boolean structureChanged = !this.formed || !sameParts(this.parts, result.parts());
         this.applyParts(result.parts());
+        if (structureChanged) {
+            // 新成型或换了仓室：按当前仓室内容重新找一次配方。
+            this.recipeScanPending = true;
+        }
         BlockState controllerState = this.getBlockState();
         if (controllerState.hasProperty(MultiblockControllerBlock.ACTIVE)) {
             // 每轮结构复检都对齐一次燃烧室：即使控制器早就是 active，也能补上没亮的火箱。
@@ -450,6 +485,25 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
 
     private boolean tryForm() {
         return this.revalidate();
+    }
+
+    /**
+     * 仓室列表是否与上一轮相同（按位置、类型与方块实体实例比较）。
+     */
+    private static boolean sameParts(List<MultiblockPart> previous, List<MultiblockPart> matched) {
+        if (previous.size() != matched.size()) {
+            return false;
+        }
+        for (int index = 0; index < previous.size(); index++) {
+            MultiblockPart oldPart = previous.get(index);
+            MultiblockPart newPart = matched.get(index);
+            if (oldPart.self() != newPart.self()
+                    || oldPart.partType() != newPart.partType()
+                    || !oldPart.self().getBlockPos().equals(newPart.self().getBlockPos())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private Set<BlockPos> claimedCells(Level world, List<MultiblockPart> matched) {
@@ -516,6 +570,7 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         this.steamPerTick = 0L;
         this.running = false;
         this.idleTicks = 0;
+        this.recipeScanPending = true;
         this.setFormedState(false);
         this.setActiveState(false);
         // 兜底：即使控制器的 active 已经是 false，也把结构里的燃烧室熄掉。
@@ -620,6 +675,11 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
             this.resolvePendingRecipe(world);
         }
         if (this.activeRecipe == null) {
+            if (!this.takeRecipeScanRequest()) {
+                // 没有仓室内容/能量变化、结构变化或配方重载：保持待机，不扫描配方。
+                this.markIdle();
+                return;
+            }
             if (!this.startRecipe(world)) {
                 this.markIdle();
                 return;
@@ -785,6 +845,8 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         this.progress = 0;
         this.totalTicks = 0;
         this.activeParallel = 1;
+        // 配方已被删除：下一 tick 按当前输入重新找一份。
+        this.recipeScanPending = true;
     }
 
     private void finishRecipe(Level world) {
@@ -801,6 +863,8 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         this.energyPerTick = 0L;
         this.steamPerTick = 0L;
         this.running = false;
+        // 本批结束后下一批可能直接接着跑。
+        this.recipeScanPending = true;
         // 不立刻熄火：下一 tick 若还有料会直接接着跑，避免批次之间闪一下未激活。
         this.setChanged();
     }
@@ -1053,6 +1117,7 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         this.formed = false;
         this.needsValidation = true;
         this.checkCooldown = 1;
+        this.recipeScanPending = true;
     }
 
     // ------------------------------------------------------------------

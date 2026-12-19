@@ -2,7 +2,7 @@
   "type": "meknh_core:machine",
   "id": "meknh_core:compressor",
   "level": "ULV",
-  "time": "5s",
+  "time": "10s",
   "energy": 0.25,
   "input": [
     { "type": "item", "ingredient": "meknh_core:dust_fireclay", "count": 1 }

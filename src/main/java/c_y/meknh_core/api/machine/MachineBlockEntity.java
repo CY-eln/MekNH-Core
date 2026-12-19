@@ -1,6 +1,7 @@
 package c_y.meknh_core.api.machine;
 
 import c_y.meknh_core.api.recipe.MachineRecipe;
+import c_y.meknh_core.api.tool.ToolGrid;
 import c_y.meknh_core.common.data.overclock.Overclock;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.common.machine.energy.MachineEnergyStorage;
@@ -16,8 +17,12 @@ import mekanism.api.chemical.IChemicalTank;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
@@ -26,6 +31,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.templates.FluidTank;
 import org.jetbrains.annotations.Nullable;
@@ -82,7 +88,19 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
     private long steamPerTick;
     private boolean running;
     private boolean noRecipeLogged;
+    /** 单方块蒸汽机器的排气面；非蒸汽机器为 null。 */
+    @Nullable
+    private Direction exhaustSide;
+    /** 配方完成后等待排气；排气口被堵时保持为 true，并阻止下一份配方开始。 */
+    private boolean needsVenting;
     private StartResult lastStartResult = StartResult.NONE;
+    /**
+     * 是否需要重新扫描配方。输入/输出/能量变化、配方重载等事件会置位；
+     * 空闲机器没有事件时不再每 tick 扫描。初始为 true，保证放置/读档后先扫一次。
+     */
+    private boolean recipeScanPending = true;
+    /** 上次看到的配方重载代次，用于在 {@code /reload} 后补扫一次。 */
+    private long seenRecipeReload = -1L;
 
     /** 每种传输类型、每个面的物流配置（NONE / INPUT / OUTPUT / BOTH）。 */
     private final c_y.meknh_core.common.machine.config.SideMode[][] sideModes =
@@ -120,7 +138,8 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         super(type, pos, state);
         this.definition = definition;
         this.machineLevel = level;
-        this.inventory = new MachineItemHandler(definition.itemInputLimits(), definition.itemOutputLimits(), this::setChanged);
+        this.inventory = new MachineItemHandler(definition.itemInputLimits(), definition.itemOutputLimits(),
+                this::setChanged, this::onInventorySlotChanged);
         for (c_y.meknh_core.common.machine.config.SideMode[] modes : this.sideModes) {
             java.util.Arrays.fill(modes, c_y.meknh_core.common.machine.config.SideMode.NONE);
         }
@@ -146,6 +165,7 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
                             ? c_y.meknh_core.common.machine.config.SideMode.OUTPUT
                             : c_y.meknh_core.common.machine.config.SideMode.INPUT;
         }
+        this.exhaustSide = this.machineLevel.isSteam() ? front.getOpposite() : null;
 
         long fluidInput = definition.fluidInputCapacity();
         long fluidOutput = definition.fluidOutputCapacity();
@@ -167,8 +187,18 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
             }
         }
 
-        this.inputFluidTank = fluidInput > 0L ? new FluidTank((int) Math.min(Integer.MAX_VALUE, fluidInput)) : null;
-        this.outputFluidTank = fluidOutput > 0L ? new FluidTank((int) Math.min(Integer.MAX_VALUE, fluidOutput)) : null;
+        this.inputFluidTank = fluidInput > 0L ? new FluidTank((int) Math.min(Integer.MAX_VALUE, fluidInput)) {
+            @Override
+            protected void onContentsChanged() {
+                MachineBlockEntity.this.onInputStorageChanged();
+            }
+        } : null;
+        this.outputFluidTank = fluidOutput > 0L ? new FluidTank((int) Math.min(Integer.MAX_VALUE, fluidOutput)) {
+            @Override
+            protected void onContentsChanged() {
+                MachineBlockEntity.this.onOutputStorageChanged();
+            }
+        } : null;
 
         // 蒸汽机器的蒸汽走独立的蒸汽罐；气体输入罐拒绝蒸汽，避免管道把蒸汽灌进气体槽里被「吃掉」
         java.util.function.Predicate<mekanism.api.chemical.ChemicalStack> gasInsert =
@@ -176,14 +206,17 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
                         ? stack -> !stack.is(mekanism.common.registries.MekanismChemicals.STEAM)
                         : stack -> true;
         this.inputGasTank = chemicalInput > 0L
-                ? mekanism.api.chemical.BasicChemicalTank.createModern(chemicalInput, stack -> true, gasInsert, this::setChanged)
+                ? mekanism.api.chemical.BasicChemicalTank.createModern(chemicalInput, stack -> true, gasInsert,
+                        this::onInputStorageChanged)
                 : null;
         this.outputGasTank = chemicalOutput > 0L
-                ? mekanism.api.chemical.BasicChemicalTank.createModern(chemicalOutput, stack -> true, stack -> true, this::setChanged)
+                ? mekanism.api.chemical.BasicChemicalTank.createModern(chemicalOutput, stack -> true, stack -> true,
+                        this::onOutputStorageChanged)
                 : null;
 
-        this.steamTank = level.isSteam() ? SteamTank.create(level.steamCapacity(), this::setChanged) : null;
-        this.energyStorage = level.isSteam() ? null : new MachineEnergyStorage(level.energyCapacity(), this::setChanged);
+        this.steamTank = level.isSteam() ? SteamTank.create(level.steamCapacity(), this::onPowerStorageChanged) : null;
+        this.energyStorage = level.isSteam() ? null
+                : new MachineEnergyStorage(level.energyCapacity(), this::onPowerStorageChanged);
 
         // 只有输出罐可以被抽取；输入罐（燃料/原料）只进不出。
         int fluidInputCount = this.inputFluidTank != null ? 1 : 0;
@@ -244,6 +277,76 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         return this.machineLevel;
     }
 
+    /**
+     * 单方块蒸汽机器的排气面；非蒸汽机器返回 {@code null}。
+     */
+    @Nullable
+    public Direction exhaustSide() {
+        return this.exhaustSide;
+    }
+
+    /**
+     * 设置排气面。允许六个方向；蒸汽多方块控制器不在此列。
+     *
+     * @return 是否真的改变
+     */
+    public boolean setExhaustSide(@Nullable Direction side) {
+        if (!this.machineLevel.isSteam() || side == null || side == this.exhaustSide) {
+            return false;
+        }
+        this.exhaustSide = side;
+        // 排气口变化可能让原本被堵住的机器可以继续跑配方。
+        this.recipeScanPending = true;
+        this.setChanged();
+        if (this.level != null && !this.level.isClientSide) {
+            this.level.sendBlockUpdated(this.worldPosition, this.getBlockState(), this.getBlockState(),
+                    Block.UPDATE_CLIENTS);
+        }
+        return true;
+    }
+
+    /**
+     * 排气口对面是否被方块堵住。空气和只占很小碰撞箱的方块不算堵住。
+     */
+    public boolean isExhaustBlocked() {
+        if (!this.machineLevel.isSteam() || this.exhaustSide == null || this.level == null) {
+            return false;
+        }
+        BlockPos ventPos = this.worldPosition.relative(this.exhaustSide);
+        BlockState ventState = this.level.getBlockState(ventPos);
+        if (ventState.isAir()) {
+            return false;
+        }
+        return ventState.canOcclude()
+                || Shapes.blockOccudes(ventState.getCollisionShape(this.level, ventPos),
+                Shapes.block(), this.exhaustSide.getOpposite());
+    }
+
+    /**
+     * 尝试排气；只有真正排出（或不需要排气）才返回 true。
+     */
+    private boolean tryVent() {
+        if (!this.machineLevel.isSteam() || this.exhaustSide == null || !this.needsVenting) {
+            return true;
+        }
+        if (this.level == null || this.level.isClientSide || this.isExhaustBlocked()) {
+            return false;
+        }
+        Direction direction = this.exhaustSide;
+        double x = this.worldPosition.getX() + 0.5 + direction.getStepX() * 0.6;
+        double y = this.worldPosition.getY() + 0.5 + direction.getStepY() * 0.6;
+        double z = this.worldPosition.getZ() + 0.5 + direction.getStepZ() * 0.6;
+        if (this.level instanceof ServerLevel serverLevel) {
+            int count = 7 + this.level.random.nextInt(3);
+            serverLevel.sendParticles(ParticleTypes.CLOUD, x, y, z, count,
+                    direction.getStepX() / 2.0, direction.getStepY() / 2.0, direction.getStepZ() / 2.0, 0.1);
+        }
+        this.level.playSound(null, x, y, z, SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS, 1.0F, 1.0F);
+        this.needsVenting = false;
+        this.setChanged();
+        return true;
+    }
+
     public MachineItemHandler inventory() {
         return this.inventory;
     }
@@ -289,6 +392,46 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         int accepted = this.energyStorage.receiveEnergy(moved, false);
         if (accepted > 0) {
             itemEnergy.extractEnergy(accepted, false);
+        }
+    }
+
+    /**
+     * 物品槽内容变化：输入槽变化一定需要重扫配方；输出槽只有在
+     * 「上次因输出放不下而没能开工」时才需要重扫。
+     */
+    private void onInventorySlotChanged(int slot) {
+        if (slot < this.inventory.inputSlots()) {
+            this.recipeScanPending = true;
+        } else if (this.lastStartResult == StartResult.NO_OUTPUT_SPACE) {
+            this.recipeScanPending = true;
+        }
+    }
+
+    /**
+     * 输入流体/化学品变化（外部输入或配方消耗）：安排一次配方重扫。
+     */
+    private void onInputStorageChanged() {
+        this.setChanged();
+        this.recipeScanPending = true;
+    }
+
+    /**
+     * 输出流体/化学品变化（产出或外部抽取）：只有上次因输出满而停工时才重扫。
+     */
+    private void onOutputStorageChanged() {
+        this.setChanged();
+        if (this.lastStartResult == StartResult.NO_OUTPUT_SPACE) {
+            this.recipeScanPending = true;
+        }
+    }
+
+    /**
+     * 能量/蒸汽变化：只有上次因能量不足而停工时才重扫。
+     */
+    private void onPowerStorageChanged() {
+        this.setChanged();
+        if (this.lastStartResult == StartResult.NO_POWER) {
+            this.recipeScanPending = true;
         }
     }
 
@@ -359,7 +502,53 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
             this.level.invalidateCapabilities(this.worldPosition);
             // 同时通知相邻管道/机器重新查询能力，避免它们继续持有旧引用。
             this.level.updateNeighborsAt(this.worldPosition, this.getBlockState().getBlock());
+            // 把新的侧面配置同步给客户端，工具九宫格要用它显示每一面的状态。
+            this.level.sendBlockUpdated(this.worldPosition, this.getBlockState(), this.getBlockState(),
+                    Block.UPDATE_CLIENTS);
         }
+    }
+
+    /**
+     * 当前机器是否支持某一类侧面配置。GUI 与工具九宫格共用这一判定，
+     * 没有对应槽位/罐的传输类型不应显示配置入口。
+     */
+    public boolean supportsSideConfig(c_y.meknh_core.common.machine.config.MachineConfigType type) {
+        return switch (type) {
+            case ITEM -> this.inventory.getSlots() > 0;
+            case FLUID -> this.inputFluidTank != null || this.outputFluidTank != null;
+            case CHEMICAL -> this.machineLevel.isSteam()
+                    || this.inputGasTank != null || this.outputGasTank != null;
+            case ENERGY -> this.energyStorage != null;
+        };
+    }
+
+    /**
+     * 方块朝向被旋转后，把各面的物流配置与输入颜色一起旋转，
+     * 保持「前面/后面/左侧/右侧」的相对语义（与 Mekanism 一致）。
+     */
+    public void rotateSideConfig(Direction oldFacing, Direction newFacing) {
+        int steps = ToolGrid.clockwiseSteps(oldFacing, newFacing);
+        if (steps <= 0) {
+            return;
+        }
+        for (int type = 0; type < this.sideModes.length; type++) {
+            c_y.meknh_core.common.machine.config.SideMode[] oldRow = this.sideModes[type];
+            c_y.meknh_core.common.machine.config.SideMode[] newRow =
+                    new c_y.meknh_core.common.machine.config.SideMode[oldRow.length];
+            for (Direction side : Direction.values()) {
+                newRow[ToolGrid.rotateAroundY(side, steps).ordinal()] = oldRow[side.ordinal()];
+            }
+            System.arraycopy(newRow, 0, oldRow, 0, oldRow.length);
+        }
+        int[] oldColors = this.inputColors.clone();
+        for (Direction side : Direction.values()) {
+            this.inputColors[ToolGrid.rotateAroundY(side, steps).ordinal()] = oldColors[side.ordinal()];
+        }
+        if (this.exhaustSide != null) {
+            this.exhaustSide = ToolGrid.rotateAroundY(this.exhaustSide, steps);
+        }
+        this.setChanged();
+        this.invalidateSideCapabilities();
     }
 
     public boolean strictInput() {
@@ -547,7 +736,6 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         };
     }
 
-    @Nullable
     /**
      * 机器等级电压（V）；无能量仓时返回 0。
      */
@@ -556,39 +744,114 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         return level == null ? 0L : level.voltage().voltage();
     }
 
-    /**
-     * 电缆投递前检查：电压不超等级且缓存还有空间。
-     */
-    public boolean acceptsFePacket(long packetVoltage) {
-        if (this.energyStorage == null || packetVoltage > this.feVoltage()) {
-            return false;
-        }
-        return this.energyStorage.getEnergyStored() < this.energyStorage.getMaxEnergyStored();
+    @Override
+    public long inputVoltage() {
+        return this.feVoltage();
     }
 
     /**
-     * 接收一个来自本模组电缆的能量包；超压时爆炸。
-     *
-     * @return 实际接收的 FE
+     * 每 tick 能收几安：至少 1 安；超频后按「配方耗能 ÷ 电压」向上取整。
      */
-    public int acceptFePacket(long packetVoltage, int fe) {
+    @Override
+    public long inputAmperage() {
+        long voltage = this.inputVoltage();
+        if (voltage <= 0L) {
+            return 0L;
+        }
+        long amps = (this.energyPerTick + voltage - 1L) / voltage;
+        return Math.max(1L, Math.min(64L, amps));
+    }
+
+    @Override
+    public long outputVoltage() {
+        return this.feVoltage();
+    }
+
+    @Override
+    public long outputAmperage() {
+        return this.energyStorage == null ? 0L : 1L;
+    }
+
+    @Override
+    public long storedFe() {
+        return this.energyStorage == null ? 0L : this.energyStorage.getEnergyStored();
+    }
+
+    @Override
+    public long capacityFe() {
+        return this.energyStorage == null ? 0L : this.energyStorage.getMaxEnergyStored();
+    }
+
+    @Override
+    public boolean acceptsFeFrom(Direction face) {
+        return this.energyStorage != null
+                && this.sideMode(c_y.meknh_core.common.machine.config.MachineConfigType.ENERGY, face)
+                        .allowsInsert();
+    }
+
+    @Override
+    public boolean outputsFeTo(Direction face) {
+        return this.energyStorage != null
+                && this.sideMode(c_y.meknh_core.common.machine.config.MachineConfigType.ENERGY, face)
+                        .allowsExtract();
+    }
+
+    /**
+     * 接收一个来自本模组电缆的能量包；包电压高于机器等级时爆炸。
+     *
+     * @return 实际接收的安培数
+     */
+    @Override
+    public long acceptFe(long packetVoltage, long amperage) {
         if (this.energyStorage == null) {
-            return 0;
+            return 0L;
         }
-        if (packetVoltage > this.feVoltage()) {
+        if (packetVoltage > this.inputVoltage()) {
             this.overvoltageExplode();
-            return 0;
+            return 0L;
         }
-        int accepted = this.energyStorage.receiveEnergy(fe, false);
-        if (accepted > 0) {
+        if (packetVoltage <= 0L) {
+            return 0L;
+        }
+        long space = capacityFe() - storedFe();
+        long amps = Math.min(Math.min(amperage, this.inputAmperage()), space / packetVoltage);
+        if (amps <= 0L) {
+            return 0L;
+        }
+        int received = this.energyStorage.receiveEnergy(
+                (int) Math.min(Integer.MAX_VALUE, packetVoltage * amps), false);
+        if (received <= 0) {
+            return 0L;
+        }
+        this.setChanged();
+        return received / packetVoltage;
+    }
+
+    /**
+     * 从机器缓存里取出能量包（电缆按输出面抽取）。
+     *
+     * @return 实际取出的安培数
+     */
+    @Override
+    public long extractFe(long packetVoltage, long amperage) {
+        if (this.energyStorage == null || packetVoltage <= 0L) {
+            return 0L;
+        }
+        long amps = Math.min(amperage, storedFe() / packetVoltage);
+        if (amps <= 0L) {
+            return 0L;
+        }
+        long taken = this.energyStorage.take(amps * packetVoltage);
+        if (taken > 0L) {
             this.setChanged();
         }
-        return accepted;
+        return taken / packetVoltage;
     }
 
     /**
      * 机器超压爆炸（威力小于 TNT 的 4.0）。
      */
+    @Override
     public void overvoltageExplode() {
         if (this.level == null || this.level.isClientSide) {
             return;
@@ -597,24 +860,15 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
                 this.worldPosition.getZ() + 0.5D, 2.0F, net.minecraft.world.level.Level.ExplosionInteraction.BLOCK);
     }
 
-    @Override
-    public int extractFePacket(int maxFe) {
-        if (this.energyStorage == null || maxFe <= 0) {
-            return 0;
-        }
-        int extracted = this.energyStorage.extractEnergy(maxFe, false);
-        if (extracted > 0) {
-            this.setChanged();
-        }
-        return extracted;
-    }
-
     public MachineEnergyStorage energyStorage() {
         return this.energyStorage;
     }
 
     /**
-     * 按侧面配置返回真正受限的能量视图：NONE 断开，INPUT 只进，OUTPUT 只出，BOTH 双向。
+     * 按侧面配置返回的能量视图。
+     *
+     * <p>只用于读取存量 / 让 Jade 等工具显示；真正的收发都走能量包规则
+     * （{@code acceptFe}/{@code extractFe}），外部 FE 与 Mek 严格能量都不能绕过电压直接进出。</p>
      */
     @Nullable
     public net.neoforged.neoforge.energy.IEnergyStorage energyStorageForSide(@Nullable Direction side) {
@@ -622,19 +876,18 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
                 c_y.meknh_core.common.machine.config.MachineConfigType.ENERGY, side)) {
             return null;
         }
-        c_y.meknh_core.common.machine.config.SideMode mode = this.sideMode(
-                c_y.meknh_core.common.machine.config.MachineConfigType.ENERGY, side);
         MachineEnergyStorage storage = this.energyStorage;
         return new net.neoforged.neoforge.energy.IEnergyStorage() {
             @Override
             public int receiveEnergy(int maxReceive, boolean simulate) {
-                // 只接受本模组 FE 电缆按能量包规则注入（acceptFePacket），外部 FE 一律拒绝。
+                // 只接受本模组 FE 电缆按能量包规则注入（acceptFe），外部 FE 一律拒绝。
                 return 0;
             }
 
             @Override
             public int extractEnergy(int maxExtract, boolean simulate) {
-                return mode.allowsExtract() ? storage.extractEnergy(maxExtract, simulate) : 0;
+                // 抽取同样只走 extractFe：普通 FE 线缆不能绕过电压/安培直接抽电。
+                return 0;
             }
 
             @Override
@@ -649,7 +902,7 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
 
             @Override
             public boolean canExtract() {
-                return mode.allowsExtract() && storage.canExtract();
+                return false;
             }
 
             @Override
@@ -863,6 +1116,12 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         return this.saveWithoutMetadata(registries);
     }
 
+    @Override
+    // 客户端工具九宫格需要读取每一面的配置状态；仅有 setChanged 不会把方块实体数据发给客户端。
+    public net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket getUpdatePacket() {
+        return net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket.create(this);
+    }
+
     /**
      * 服务端每 tick 调用。
      */
@@ -870,6 +1129,11 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         Level world = this.level;
         if (world == null || world.isClientSide) {
             return;
+        }
+        long recipeGeneration = MachineRecipeLookup.reloadGeneration();
+        if (recipeGeneration != this.seenRecipeReload) {
+            this.seenRecipeReload = recipeGeneration;
+            this.recipeScanPending = true;
         }
         if (++this.ejectCooldown >= 5) {
             this.ejectCooldown = 0;
@@ -881,13 +1145,27 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
             return;
         }
         this.chargeFromEnergySlot();
+        // 排气口被堵时不能继续下一份配方；先让已经完成配方的机器等待排气。
+        if (this.machineLevel.isSteam() && this.needsVenting && !this.tryVent()) {
+            this.setActive(false);
+            return;
+        }
         if (this.activeRecipe == null) {
             if (this.resolvePendingRecipe()) {
                 // 已按存档里的配方恢复未完成的批次，继续推进
-            } else if (!this.startRecipe()) {
-                this.logNoRecipeOnce();
-                this.stopRunning();
+            } else if (!this.recipeScanPending) {
+                // 没有输入/输出/能量/配方重载事件：保持待机，不扫描配方。
+                if (this.running) {
+                    this.stopRunning();
+                }
                 return;
+            } else {
+                this.recipeScanPending = false;
+                if (!this.startRecipe()) {
+                    this.logNoRecipeOnce();
+                    this.stopRunning();
+                    return;
+                }
             }
         }
         if (!this.consumePower()) {
@@ -1155,6 +1433,8 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         }
         this.activeRecipeId = null;
         this.progress = 0;
+        // 存档里的配方已经不存在：安排重扫，按当前输入找一份新配方。
+        this.recipeScanPending = true;
         return false;
     }
 
@@ -1188,6 +1468,14 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         this.progress = 0;
         this.totalTicks = 0;
         this.running = false;
+        if (this.machineLevel.isSteam()) {
+            // 格雷式：每次完成配方都要排气；排气被堵时保留 needsVenting，
+            // 下一次 serverTick 会阻止后续配方开始。
+            this.needsVenting = true;
+            this.tryVent();
+        }
+        // 本批结束后，下一批可能要接着跑：安排一次重扫（输入消耗时通常也已置位）。
+        this.recipeScanPending = true;
         this.setActive(false);
         this.setChanged();
     }
@@ -1346,6 +1634,10 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         if (this.activeRecipeId != null) {
             tag.putString("Recipe", this.activeRecipeId.toString());
         }
+        if (this.exhaustSide != null) {
+            tag.putInt("ExhaustSide", this.exhaustSide.ordinal());
+        }
+        tag.putBoolean("NeedsVenting", this.needsVenting);
 
         byte[] sides = new byte[this.sideModes.length * Direction.values().length];
         for (int type = 0; type < this.sideModes.length; type++) {
@@ -1401,6 +1693,19 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
         this.energyPerTick = tag.getLong("EnergyPerTick");
         this.steamPerTick = tag.getLong("SteamPerTick");
         this.activeRecipeId = tag.contains("Recipe") ? ResourceLocation.tryParse(tag.getString("Recipe")) : null;
+        if (this.machineLevel.isSteam()) {
+            if (tag.contains("ExhaustSide")) {
+                int id = tag.getInt("ExhaustSide");
+                Direction[] directions = Direction.values();
+                if (id >= 0 && id < directions.length) {
+                    this.exhaustSide = directions[id];
+                }
+            }
+            this.needsVenting = tag.getBoolean("NeedsVenting");
+        } else {
+            this.exhaustSide = null;
+            this.needsVenting = false;
+        }
 
         if (tag.contains("SideModes")) {
             byte[] sides = tag.getByteArray("SideModes");
@@ -1440,6 +1745,7 @@ public class MachineBlockEntity extends BlockEntity implements MachineOutput, c_
             this.energySlot.deserializeNBT(registries, tag.getCompound("EnergySlot"));
         }
         this.normalizeSideModes();
+        this.recipeScanPending = true;
     }
 
     /**

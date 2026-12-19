@@ -99,7 +99,21 @@ public final class CasingRegistration {
                     .sound(SoundType.METAL)));
 
     /** 青铜机器外壳（对应 GT 的 {@code gtceu:bronze_machine_casing}）。 */
-    public static final DeferredBlock<Block> BRONZE_MACHINE_CASING = BLOCKS.register("bronze_machine_casing",
+    public static final DeferredBlock<Block> BRONZE_MACHINE_HULL = BLOCKS.register("bronze_machine_hull",
+            () -> new Block(BlockBehaviour.Properties.of()
+                    .strength(5.0F, 6.0F)
+                    .requiresCorrectToolForDrops()
+                    .sound(SoundType.METAL)));
+
+    /** 钢机器外壳（对应 GT 的 {@code gtceu:steel_machine_casing}）。 */
+    public static final DeferredBlock<Block> STEEL_MACHINE_HULL = BLOCKS.register("steel_machine_hull",
+            () -> new Block(BlockBehaviour.Properties.of()
+                    .strength(5.0F, 6.0F)
+                    .requiresCorrectToolForDrops()
+                    .sound(SoundType.METAL)));
+
+    /** 钢机械方块（对应 GT 的 {@code gtceu:solid_machine_casing}，整块钢质外壳）。 */
+    public static final DeferredBlock<Block> STEEL_MACHINE_CASING = BLOCKS.register("steel_machine_casing",
             () -> new Block(BlockBehaviour.Properties.of()
                     .strength(5.0F, 6.0F)
                     .requiresCorrectToolForDrops()
@@ -142,9 +156,17 @@ public final class CasingRegistration {
             ITEMS.registerItem("wrought_iron_brick_casing",
                     properties -> new BlockItem(WROUGHT_IRON_BRICK_CASING.get(), properties));
 
-    public static final DeferredItem<BlockItem> BRONZE_MACHINE_CASING_ITEM =
-            ITEMS.registerItem("bronze_machine_casing",
-                    properties -> new BlockItem(BRONZE_MACHINE_CASING.get(), properties));
+    public static final DeferredItem<BlockItem> BRONZE_MACHINE_HULL_ITEM =
+            ITEMS.registerItem("bronze_machine_hull",
+                    properties -> new BlockItem(BRONZE_MACHINE_HULL.get(), properties));
+
+    public static final DeferredItem<BlockItem> STEEL_MACHINE_HULL_ITEM =
+            ITEMS.registerItem("steel_machine_hull",
+                    properties -> new BlockItem(STEEL_MACHINE_HULL.get(), properties));
+
+    public static final DeferredItem<BlockItem> STEEL_MACHINE_CASING_ITEM =
+            ITEMS.registerItem("steel_machine_casing",
+                    properties -> new BlockItem(STEEL_MACHINE_CASING.get(), properties));
 
     public static final DeferredItem<BlockItem> BRONZE_PIPE_CASING_ITEM =
             ITEMS.registerItem("bronze_pipe_casing",
@@ -230,7 +252,9 @@ public final class CasingRegistration {
         if (event.getTabKey() == CreativeModeTabs.BUILDING_BLOCKS) {
             event.accept(STEAM_MACHINE_CASING_ITEM.get());
             event.accept(BRONZE_BRICK_CASING_ITEM.get());
-            event.accept(BRONZE_MACHINE_CASING_ITEM.get());
+            event.accept(BRONZE_MACHINE_HULL_ITEM.get());
+            event.accept(STEEL_MACHINE_HULL_ITEM.get());
+            event.accept(STEEL_MACHINE_CASING_ITEM.get());
             event.accept(BRONZE_PIPE_CASING_ITEM.get());
             event.accept(BRONZE_FRAME_ITEM.get());
             event.accept(BRONZE_GEARBOX_ITEM.get());

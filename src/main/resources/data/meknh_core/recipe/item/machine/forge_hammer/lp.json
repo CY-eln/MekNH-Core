@@ -8,7 +8,7 @@
   ],
   "key": {
     "G": {"item": "meknh_core:bronze_fluid_pipe"},
-    "B": {"item": "meknh_core:bronze_brick_casing"},
+    "B": {"item": "meknh_core:bronze_machine_hull"},
     "I": {"item": "minecraft:anvil"},
     "P": [
       {"item": "minecraft:piston"},
