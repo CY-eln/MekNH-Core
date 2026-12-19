@@ -7,10 +7,16 @@ import c_y.meknh_core.api.recipe.MachineIngredient;
 import c_y.meknh_core.api.recipe.MachineProduct;
 import c_y.meknh_core.api.recipe.MachineRecipe;
 import c_y.meknh_core.api.tool.ToolGrid;
+import c_y.meknh_core.api.generator.boiler.BoilerDefinition;
 import c_y.meknh_core.common.data.overclock.Overclock;
 import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.common.data.voltage.VoltageTier;
+import c_y.meknh_core.common.machine.config.MachineConfigData;
+import c_y.meknh_core.common.machine.config.MachineConfigType;
+import c_y.meknh_core.common.machine.config.RedstoneMode;
+import c_y.meknh_core.common.machine.config.SideMode;
 import c_y.meknh_core.common.machine.steam.SteamVariant;
+import c_y.meknh_core.common.generator.boiler.BoilerBlockEntity;
 import c_y.meknh_core.common.recipe.AutoCompression;
 import c_y.meknh_core.common.recipe.MachineOutput;
 import c_y.meknh_core.common.recipe.MachineRecipeInput;
@@ -34,7 +40,9 @@ import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.NonNullList;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.util.RandomSource;
@@ -76,6 +84,8 @@ public final class MachineProbe {
 
         Map<ResourceLocation, MachineDefinition> machines = loadMachines();
         checkFormulas(machines);
+        checkMachineConfigData();
+        checkBoilerExhaustRules();
         checkItemHandler();
         checkToolGrid();
         checkEnergySerialization();
@@ -212,6 +222,134 @@ public final class MachineProbe {
     }
 
     /**
+     * 配置卡数据只复制机器设置，不携带库存/进度；读回时拒绝缺失字段和非法值。
+     */
+    private static void checkMachineConfigData() {
+        SideMode[] sideValues = SideMode.values();
+        SideMode[][] sides = new SideMode[MachineConfigType.VALUES.length][Direction.values().length];
+        for (int type = 0; type < sides.length; type++) {
+            for (int face = 0; face < sides[type].length; face++) {
+                sides[type][face] = sideValues[(type * 2 + face) % sideValues.length];
+            }
+        }
+        boolean[] eject = {true, false, true, false};
+        int[] inputColors = {15, 1, 2, 3, 4, 5};
+        MachineConfigData original = MachineConfigData.capture(sides, eject, RedstoneMode.LOW, true,
+                11, inputColors, Direction.WEST);
+
+        CompoundTag card = original.toTag();
+        // 模拟 Mekanism 配置卡在外层额外写入的元数据。
+        card.putString("type", "meknh_core:lv_macerator");
+        card.putString("name", "machine.meknh_core.macerator");
+        MachineConfigData restored = MachineConfigData.read(card);
+        check("config card round-trips", restored != null);
+        if (restored != null) {
+            boolean same = restored.redstoneMode() == RedstoneMode.LOW
+                    && restored.strictInput()
+                    && restored.outputColor() == 11
+                    && restored.exhaustSide() == Direction.WEST;
+            for (MachineConfigType type : MachineConfigType.VALUES) {
+                same &= restored.autoEject(type) == eject[type.ordinal()];
+                for (Direction side : Direction.values()) {
+                    same &= restored.sideMode(type, side) == sides[type.ordinal()][side.ordinal()];
+                }
+            }
+            for (Direction side : Direction.values()) {
+                same &= restored.inputColor(side) == inputColors[side.ordinal()];
+            }
+            check("config card restores every setting", same);
+        }
+        check("config card stores a version",
+                card.getCompound(MachineConfigData.CARD_ROOT).getInt("Version") == 1);
+        check("config card uses a namespaced payload",
+                card.contains(MachineConfigData.CARD_ROOT, Tag.TAG_COMPOUND) && !card.contains("SideModes"));
+        MachineConfigData noExhaust = MachineConfigData.capture(sides, eject, RedstoneMode.LOW, true,
+                11, inputColors, null);
+        CompoundTag noExhaustCard = noExhaust.toTag();
+        check("config card writes explicit no-exhaust",
+                MachineConfigData.NO_EXHAUST.equals(noExhaustCard.getCompound(MachineConfigData.CARD_ROOT)
+                        .getString("ExhaustSide")));
+        MachineConfigData restoredNoExhaust = MachineConfigData.read(noExhaustCard);
+        check("config card restores no-exhaust",
+                restoredNoExhaust != null && restoredNoExhaust.exhaustSide() == null);
+        CompoundTag legacyCard = original.toTag();
+        legacyCard.getCompound(MachineConfigData.CARD_ROOT).remove("ExhaustSide");
+        MachineConfigData legacyRestored = MachineConfigData.read(legacyCard);
+        check("config card accepts legacy payload without exhaust",
+                legacyRestored != null && legacyRestored.exhaustSide() == null);
+
+        // 快照必须和来源数组、卡片标签相互独立。
+        sides[0][0] = SideMode.BOTH;
+        eject[0] = false;
+        inputColors[0] = 0;
+        check("config card snapshot copies arrays",
+                original.sideMode(MachineConfigType.VALUES[0], Direction.values()[0]) != SideMode.BOTH
+                        && original.autoEject(MachineConfigType.VALUES[0])
+                        && original.inputColor(Direction.values()[0]) == 15);
+        check("config card read result copies arrays",
+                restored != null
+                        && restored.sideMode(MachineConfigType.VALUES[0], Direction.values()[0]) != SideMode.BOTH
+                        && restored.autoEject(MachineConfigType.VALUES[0])
+                        && restored.inputColor(Direction.values()[0]) == 15);
+
+        CompoundTag unknownVersion = original.toTag();
+        unknownVersion.getCompound(MachineConfigData.CARD_ROOT).putInt("Version", 999);
+        check("config card rejects unknown versions", MachineConfigData.read(unknownVersion) == null);
+
+        CompoundTag truncatedSides = original.toTag();
+        truncatedSides.getCompound(MachineConfigData.CARD_ROOT).putByteArray("SideModes", new byte[]{0, 1});
+        check("config card rejects truncated side data", MachineConfigData.read(truncatedSides) == null);
+
+        CompoundTag invalidMode = original.toTag();
+        byte[] badModes = new byte[MachineConfigType.VALUES.length * Direction.values().length];
+        badModes[0] = 100;
+        invalidMode.getCompound(MachineConfigData.CARD_ROOT).putByteArray("SideModes", badModes);
+        check("config card rejects invalid side mode", MachineConfigData.read(invalidMode) == null);
+
+        CompoundTag invalidColor = original.toTag();
+        invalidColor.getCompound(MachineConfigData.CARD_ROOT).putIntArray("InputColors", new int[]{0, 1, 2, 3, 4, -1});
+        check("config card rejects invalid input color", MachineConfigData.read(invalidColor) == null);
+
+        CompoundTag invalidExhaust = original.toTag();
+        invalidExhaust.getCompound(MachineConfigData.CARD_ROOT).putString("ExhaustSide", "sideways");
+        check("config card rejects invalid exhaust side", MachineConfigData.read(invalidExhaust) == null);
+
+        CompoundTag missingField = original.toTag();
+        missingField.getCompound(MachineConfigData.CARD_ROOT).remove("AutoEject");
+        check("config card rejects missing fields", MachineConfigData.read(missingField) == null);
+
+        CompoundTag foreign = new CompoundTag();
+        foreign.putString("type", "mekanism:electric_furnace");
+        check("config card ignores foreign payload", MachineConfigData.read(foreign) == null);
+        check("config card ignores empty payload", MachineConfigData.read(new CompoundTag()) == null);
+        check("config card ignores null payload", MachineConfigData.read(null) == null);
+    }
+
+    /**
+     * 锅炉排气面限制、10 秒倒计时和 80% 自动排放目标。
+     */
+    private static void checkBoilerExhaustRules() {
+        check("solar boiler rejects top exhaust",
+                !BoilerBlockEntity.isExhaustSideAllowed(BoilerDefinition.Type.SOLAR, Direction.NORTH, Direction.UP));
+        check("solar boiler allows front exhaust",
+                BoilerBlockEntity.isExhaustSideAllowed(BoilerDefinition.Type.SOLAR, Direction.NORTH, Direction.NORTH));
+        check("solar boiler allows bottom exhaust",
+                BoilerBlockEntity.isExhaustSideAllowed(BoilerDefinition.Type.SOLAR, Direction.NORTH, Direction.DOWN));
+        check("solid boiler rejects front exhaust",
+                !BoilerBlockEntity.isExhaustSideAllowed(BoilerDefinition.Type.SOLID, Direction.NORTH, Direction.NORTH));
+        check("solid boiler allows top exhaust",
+                BoilerBlockEntity.isExhaustSideAllowed(BoilerDefinition.Type.SOLID, Direction.NORTH, Direction.UP));
+        check("liquid boiler rejects front exhaust",
+                !BoilerBlockEntity.isExhaustSideAllowed(BoilerDefinition.Type.LIQUID, Direction.SOUTH, Direction.SOUTH));
+        check("liquid boiler allows side exhaust",
+                BoilerBlockEntity.isExhaustSideAllowed(BoilerDefinition.Type.LIQUID, Direction.SOUTH, Direction.EAST));
+        check("boiler rejects null exhaust",
+                !BoilerBlockEntity.isExhaustSideAllowed(BoilerDefinition.Type.SOLID, Direction.NORTH, null));
+        check("boiler overflow target is 80 percent", BoilerBlockEntity.ventTarget(32_000L) == 25_600L);
+        check("boiler explosion delay is 10 seconds", BoilerBlockEntity.EXPLOSION_DELAY_TICKS == 200);
+    }
+
+    /**
      * 工具九宫格的面内坐标映射：中心=正面，四边=相邻方向，四角=背面；
      * 与格雷 {@code determineWrenchingSide} 的 25%/50%/25% 切分一致。
      */
@@ -253,7 +391,7 @@ public final class MachineProbe {
         check("grid pipe rejects wrench mode", !ToolGrid.supportsPipeGrid(ConfiguratorMode.WRENCH));
         check("grid pipe rejects empty mode", !ToolGrid.supportsPipeGrid(ConfiguratorMode.EMPTY));
         check("grid null target is not pipe", !ToolGrid.isPipe(null));
-        check("grid null target is not steam machine", !ToolGrid.isSteamMachine(null));
+        check("grid null target has no exhaust", !ToolGrid.supportsExhaust(null));
         check("pipe shift from NONE -> NORMAL",
                 PipeConnections.nextForConfigClick(ConnectionType.NONE, true) == ConnectionType.NORMAL);
         check("pipe shift from NORMAL -> NONE",
@@ -280,6 +418,12 @@ public final class MachineProbe {
         check("grid dispenser vertical valid", ToolGrid.canRotateTo(Blocks.DISPENSER.defaultBlockState(), Direction.UP));
         check("grid rotate bed excluded", !ToolGrid.canRotate(Blocks.WHITE_BED.defaultBlockState()));
         check("grid rotate door excluded", !ToolGrid.canRotate(Blocks.OAK_DOOR.defaultBlockState()));
+        check("grid front chest north", ToolGrid.isFrontFace(Blocks.CHEST.defaultBlockState(), Direction.NORTH));
+        check("grid front chest east false",
+                !ToolGrid.isFrontFace(Blocks.CHEST.defaultBlockState(), Direction.EAST));
+        check("grid front null false", !ToolGrid.isFrontFace(Blocks.CHEST.defaultBlockState(), null));
+        check("grid exhaust null target rejected",
+                !ToolGrid.canSetExhaustSide(null, Direction.NORTH));
 
         BlockPos origin = BlockPos.ZERO;
         check("grid face SOUTH x", ToolGrid.faceX(origin, Direction.SOUTH, 0.25F, 0.5F, 0.0F) == 0.25F);

@@ -42,7 +42,7 @@ import org.jetbrains.annotations.Nullable;
  *     右键（无需潜行）切换到下一个状态；</li>
  *     <li>本项目管道：只绑定配置模式（物品/流体/化学品/能量/热）；Shift+右键切换
  *     断开/正常，普通右键切换抽出/输入；</li>
- *     <li>单方块蒸汽机器：{@code WRENCH} 模式普通右键设置排气面（Shift 仍保留拆卸）。</li>
+ *     <li>单方块蒸汽机器和三种单方块锅炉：{@code WRENCH} 模式普通右键设置排气面（Shift 仍保留拆卸）。</li>
  * </ul>
  */
 public final class ToolGrid {
@@ -280,19 +280,43 @@ public final class ToolGrid {
     }
 
     /**
-     * 是否为可设置排气口的单方块蒸汽机器。
+     * 是否可设置排气口：单方块蒸汽机器与三种单方块锅炉。
      */
-    public static boolean isSteamMachine(@Nullable BlockEntity blockEntity) {
-        return blockEntity instanceof MachineBlockEntity machine && machine.machineLevel().isSteam();
+    public static boolean supportsExhaust(@Nullable BlockEntity blockEntity) {
+        return (blockEntity instanceof MachineBlockEntity machine && machine.machineLevel().isSteam())
+                || blockEntity instanceof BoilerBlockEntity;
+    }
+
+    /**
+     * 该方向是否是方块的正面；方块没有可旋转朝向属性时返回 false。
+     */
+    public static boolean isFrontFace(BlockState state, @Nullable Direction side) {
+        return side != null && facing(state) == side;
+    }
+
+    public static boolean canSetExhaustSide(@Nullable BlockEntity blockEntity, @Nullable Direction side) {
+        if (blockEntity instanceof MachineBlockEntity machine) {
+            return machine.canSetExhaustSide(side);
+        }
+        return blockEntity instanceof BoilerBlockEntity boiler && boiler.canSetExhaustSide(side);
     }
 
     @Nullable
     public static Direction exhaustSide(@Nullable BlockEntity blockEntity) {
-        return blockEntity instanceof MachineBlockEntity machine ? machine.exhaustSide() : null;
+        if (blockEntity instanceof MachineBlockEntity machine) {
+            return machine.exhaustSide();
+        }
+        return blockEntity instanceof BoilerBlockEntity boiler ? boiler.exhaustSide() : null;
     }
 
     public static boolean setExhaustSide(@Nullable BlockEntity blockEntity, Direction side) {
-        return blockEntity instanceof MachineBlockEntity machine && machine.setExhaustSide(side);
+        if (!canSetExhaustSide(blockEntity, side)) {
+            return false;
+        }
+        if (blockEntity instanceof MachineBlockEntity machine) {
+            return machine.setExhaustSide(side);
+        }
+        return blockEntity instanceof BoilerBlockEntity boiler && boiler.setExhaustSide(side);
     }
 
     /**

@@ -4,6 +4,7 @@ import c_y.meknh_core.common.data.voltage.MachineLevel;
 import c_y.meknh_core.common.gui.menu.MachineMenu;
 import c_y.meknh_core.decor.description.MachineNames;
 import com.mojang.serialization.MapCodec;
+import mekanism.common.item.ItemConfigurationCard;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.network.chat.MutableComponent;
@@ -96,6 +97,10 @@ public class MachineBlock extends Block implements EntityBlock {
      */
     @Override
     public InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+        // 配置卡需要在方块默认交互之后继续走 Item#useOn；这里不能抢先打开 GUI。
+        if (player.getMainHandItem().getItem() instanceof ItemConfigurationCard) {
+            return InteractionResult.PASS;
+        }
         if (level.isClientSide) {
             return InteractionResult.SUCCESS;
         }

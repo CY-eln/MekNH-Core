@@ -5,8 +5,10 @@ import c_y.meknh_core.api.chemical.FluidAttributeRegistry;
 import c_y.meknh_core.api.generator.boiler.BoilerDefinition;
 import c_y.meknh_core.api.generator.boiler.BoilerTier;
 import c_y.meknh_core.api.tool.ToolGrid;
+import c_y.meknh_core.common.machine.config.MachineConfigData;
 import mekanism.api.Action;
 import mekanism.api.AutomationType;
+import mekanism.api.IConfigCardAccess;
 import mekanism.api.chemical.BasicChemicalTank;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.api.chemical.IChemicalHandler;
@@ -18,11 +20,19 @@ import mekanism.api.heat.IHeatHandler;
 import mekanism.common.capabilities.heat.BasicHeatCapacitor;
 import mekanism.common.registries.MekanismChemicals;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -36,7 +46,12 @@ import net.neoforged.neoforge.items.ItemStackHandler;
 import org.jetbrains.annotations.Nullable;
 
 public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, IChemicalHandler, IHeatHandler,
-        c_y.meknh_core.common.machine.DropperTankHolder, c_y.meknh_core.common.security.SecureBlockEntity {
+        c_y.meknh_core.common.machine.DropperTankHolder, c_y.meknh_core.common.security.SecureBlockEntity,
+        IConfigCardAccess {
+
+    /** 未设置排气口时，蒸汽持续装满后的爆炸倒计时。 */
+    public static final int EXPLOSION_DELAY_TICKS = 200;
+    private static final float OVERPRESSURE_EXPLOSION_POWER = 4.0F;
 
     private final BoilerDefinition definition;
     private final BoilerTier tier;
@@ -65,6 +80,11 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
     private int steamTicks;
     private int ejectTicks;
     private boolean blocked;
+    /** 已设置的蒸汽排气面；null 表示尚未设置。 */
+    @Nullable
+    private Direction exhaustSide;
+    /** 无排气口且蒸汽罐持续装满的 tick 数。 */
+    private int overpressureTicks;
     private final c_y.meknh_core.common.machine.config.SideMode[][] sideModes =
             new c_y.meknh_core.common.machine.config.SideMode[4][net.minecraft.core.Direction.values().length];
     private final boolean[] autoEject = new boolean[4];
@@ -110,6 +130,10 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
         java.util.Arrays.fill(this.autoEject, false);
     }
 
+    public BoilerDefinition definition() {
+        return this.definition;
+    }
+
     public void serverTick() {
         Level level = this.level;
         if (level == null || level.isClientSide) {
@@ -122,13 +146,26 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
                 this.ejectSteamToNeighbors();
             }
         }
-        this.blocked = this.steamOutput.getCapacity() > 0L
-                && this.steamOutput.getStored() >= this.steamOutput.getCapacity();
-        if (this.blocked) {
+
+        long capacity = this.steamOutput.getCapacity();
+        boolean full = capacity > 0L && this.steamOutput.getStored() >= capacity;
+        if (full && this.exhaustSide != null) {
+            this.ventOverflow();
+            full = false;
+        }
+        if (full) {
+            this.blocked = true;
+            if (++this.overpressureTicks >= EXPLOSION_DELAY_TICKS) {
+                this.overpressureTicks = 0;
+                this.explodeFromOverpressure();
+                return;
+            }
             this.setActive(false);
             this.setChanged();
             return;
         }
+        this.blocked = false;
+        this.overpressureTicks = 0;
         int maxTemperature = this.maxTemperature();
         boolean powered = level.hasNeighborSignal(this.worldPosition);
         if ((this.redstoneMode == c_y.meknh_core.common.machine.config.RedstoneMode.HIGH && !powered)
@@ -185,6 +222,55 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
         this.setActive(active);
         this.heatCapacitor.setHeat((this.temperature + 273.15D) * this.heatCapacitor.getHeatCapacity());
         this.setChanged();
+    }
+
+    /**
+     * 蒸汽满罐且已设置排气口时，从排气口排出至容量的 80%。
+     */
+    private void ventOverflow() {
+        Direction exhaust = this.exhaustSide;
+        if (exhaust == null || this.level == null) {
+            return;
+        }
+        long target = ventTarget(this.steamOutput.getCapacity());
+        long stored = this.steamOutput.getStored();
+        if (stored <= target) {
+            return;
+        }
+        ChemicalStack drained = this.steamOutput.extract(stored - target, Action.EXECUTE, AutomationType.INTERNAL);
+        if (drained.isEmpty()) {
+            return;
+        }
+        this.overpressureTicks = 0;
+        double x = this.worldPosition.getX() + 0.5 + exhaust.getStepX() * 0.6;
+        double y = this.worldPosition.getY() + 0.5 + exhaust.getStepY() * 0.6;
+        double z = this.worldPosition.getZ() + 0.5 + exhaust.getStepZ() * 0.6;
+        if (this.level instanceof ServerLevel serverLevel) {
+            int count = 7 + this.level.random.nextInt(3);
+            serverLevel.sendParticles(ParticleTypes.CLOUD, x, y, z, count,
+                    exhaust.getStepX() / 2.0, exhaust.getStepY() / 2.0, exhaust.getStepZ() / 2.0, 0.1);
+        }
+        this.level.playSound(null, x, y, z, SoundEvents.LAVA_EXTINGUISH, SoundSource.BLOCKS, 1.0F, 1.0F);
+        this.setChanged();
+    }
+
+    /**
+     * 排气后应保留的蒸汽量：容量的 80%。
+     */
+    public static long ventTarget(long capacity) {
+        return Math.max(0L, capacity) * 4L / 5L;
+    }
+
+    /**
+     * 蒸汽持续装满但没有排气口时，10 秒后以 TNT 威力爆炸。
+     */
+    private void explodeFromOverpressure() {
+        if (this.level == null || this.level.isClientSide) {
+            return;
+        }
+        this.level.explode(null, this.worldPosition.getX() + 0.5D, this.worldPosition.getY() + 0.5D,
+                this.worldPosition.getZ() + 0.5D, OVERPRESSURE_EXPLOSION_POWER,
+                Level.ExplosionInteraction.TNT);
     }
 
     /**
@@ -431,6 +517,126 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
                 * (this.tier == BoilerTier.HIGH ? this.definition.highPressureMultiplier() : 1);
     }
 
+    // ------------------------------------------------------------------
+    // 蒸汽排气口
+    // ------------------------------------------------------------------
+
+    @Nullable
+    public Direction exhaustSide() {
+        return this.exhaustSide;
+    }
+
+    public Direction frontFacing() {
+        BlockState state = this.getBlockState();
+        return state.hasProperty(BoilerBlock.FACING) ? state.getValue(BoilerBlock.FACING) : Direction.NORTH;
+    }
+
+    /**
+     * 太阳能锅炉不能把顶部设为排气口；固体/液体锅炉不能把正面设为排气口。
+     * 其余侧面均可设置。
+     */
+    public static boolean isExhaustSideAllowed(BoilerDefinition.Type type, @Nullable Direction front,
+                                               @Nullable Direction side) {
+        if (side == null) {
+            return false;
+        }
+        if (type == BoilerDefinition.Type.SOLAR) {
+            return side != Direction.UP;
+        }
+        return side != front;
+    }
+
+    public boolean canSetExhaustSide(@Nullable Direction side) {
+        return isExhaustSideAllowed(this.definition.type(), this.frontFacing(), side);
+    }
+
+    /**
+     * 设置锅炉排气面。
+     *
+     * @return 是否真的改变
+     */
+    public boolean setExhaustSide(@Nullable Direction side) {
+        if (!this.canSetExhaustSide(side) || side == this.exhaustSide) {
+            return false;
+        }
+        this.exhaustSide = side;
+        this.overpressureTicks = 0;
+        this.setChanged();
+        if (this.level != null && !this.level.isClientSide) {
+            this.level.sendBlockUpdated(this.worldPosition, this.getBlockState(), this.getBlockState(),
+                    Block.UPDATE_CLIENTS);
+        }
+        return true;
+    }
+
+    /**
+     * 读档/旋转/配置卡粘贴后，保证非空排气口仍在允许的侧面上。
+     */
+    private void normalizeExhaustSide() {
+        if (this.exhaustSide != null && !this.canSetExhaustSide(this.exhaustSide)) {
+            this.exhaustSide = this.frontFacing().getOpposite();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Mekanism 配置卡
+    // ------------------------------------------------------------------
+
+    @Override
+    public Block getConfigurationDataType() {
+        return this.getBlockState().getBlock();
+    }
+
+    /**
+     * 同一种锅炉（同一定义）的不同等级可以互相粘贴配置。
+     */
+    @Override
+    public boolean isConfigurationDataCompatible(Block type) {
+        return type instanceof BoilerBlock boiler
+                && boiler.definition().id().equals(this.definition.id());
+    }
+
+    @Override
+    public CompoundTag getConfigurationData(HolderLookup.Provider provider, Player player) {
+        return MachineConfigData.capture(this.sideModes, this.autoEject, this.redstoneMode,
+                this.strictInput, this.outputColor, this.inputColors, this.exhaustSide).toTag();
+    }
+
+    @Override
+    public void setConfigurationData(HolderLookup.Provider provider, Player player, CompoundTag data) {
+        MachineConfigData config = MachineConfigData.read(data);
+        if (config == null) {
+            return;
+        }
+        for (c_y.meknh_core.common.machine.config.MachineConfigType type
+                : c_y.meknh_core.common.machine.config.MachineConfigType.VALUES) {
+            boolean supported = this.supportsSideConfig(type);
+            for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
+                c_y.meknh_core.common.machine.config.SideMode mode = config.sideMode(type, side);
+                this.sideModes[type.ordinal()][side.ordinal()] =
+                        supported && this.allowsSideMode(type, mode)
+                                ? mode
+                                : c_y.meknh_core.common.machine.config.SideMode.NONE;
+            }
+            this.autoEject[type.ordinal()] = this.canEjectSideType(type) && config.autoEject(type);
+        }
+        this.redstoneMode = config.redstoneMode();
+        this.strictInput = config.strictInput();
+        this.outputColor = config.outputColor();
+        for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
+            this.inputColors[side.ordinal()] = config.inputColor(side);
+        }
+        this.exhaustSide = config.exhaustSide();
+        this.normalizeExhaustSide();
+        this.overpressureTicks = 0;
+    }
+
+    @Override
+    public void configurationDataSet() {
+        this.setChanged();
+        this.invalidateSides();
+    }
+
     public c_y.meknh_core.common.machine.config.SideMode sideMode(
             c_y.meknh_core.common.machine.config.MachineConfigType type,
             net.minecraft.core.Direction side) {
@@ -475,6 +681,10 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
         int[] oldColors = this.inputColors.clone();
         for (net.minecraft.core.Direction side : net.minecraft.core.Direction.values()) {
             this.inputColors[ToolGrid.rotateAroundY(side, steps).ordinal()] = oldColors[side.ordinal()];
+        }
+        if (this.exhaustSide != null) {
+            this.exhaustSide = ToolGrid.rotateAroundY(this.exhaustSide, steps);
+            this.normalizeExhaustSide();
         }
         this.setChanged();
         this.invalidateSides();
@@ -618,7 +828,7 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
     }
 
     /**
-     * 锅炉警告位：1=缺水，2=缺燃料，8=红石条件不满足。
+     * 锅炉警告位：1=缺水，2=缺燃料，4=蒸汽已满，8=红石条件不满足，16=未设置排气口。
      */
     public int warningCode() {
         int code = 0;
@@ -638,6 +848,9 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
         }
         if (this.blocked) {
             code |= 4;
+            if (this.exhaustSide == null) {
+                code |= 16;
+            }
         }
         return code;
     }
@@ -842,6 +1055,10 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
             tag.putInt("inputColor" + i, this.inputColors[i]);
         }
         tag.putInt("redstone", this.redstoneMode.ordinal());
+        if (this.exhaustSide != null) {
+            tag.putString("ExhaustSide", this.exhaustSide.getSerializedName());
+        }
+        tag.putInt("OverpressureTicks", this.overpressureTicks);
         this.meknh_core$saveSecurity(tag);
     }
 
@@ -884,6 +1101,11 @@ public class BoilerBlockEntity extends BlockEntity implements IFluidHandler, ICh
             this.inputColors[i] = tag.getInt("inputColor" + i);
         }
         this.redstoneMode = c_y.meknh_core.common.machine.config.RedstoneMode.byOrdinal(tag.getInt("redstone"));
+        this.exhaustSide = tag.contains("ExhaustSide", Tag.TAG_STRING)
+                ? Direction.byName(tag.getString("ExhaustSide"))
+                : null;
+        this.overpressureTicks = Math.max(0, tag.getInt("OverpressureTicks"));
+        this.normalizeExhaustSide();
         this.meknh_core$loadSecurity(tag);
         this.normalizeSideModes();
     }

@@ -1,8 +1,10 @@
 package c_y.meknh_core.common.event;
 
 import c_y.meknh_core.MekNHCore;
+import c_y.meknh_core.api.generator.boiler.BoilerDefinition;
 import c_y.meknh_core.api.tool.ToolGrid;
 import c_y.meknh_core.api.wrench.WrenchDismantle;
+import c_y.meknh_core.common.generator.boiler.BoilerBlockEntity;
 import c_y.meknh_core.common.machine.config.MachineConfigType;
 import c_y.meknh_core.common.machine.config.SideMode;
 import c_y.meknh_core.common.security.SecurityInteractions;
@@ -144,19 +146,29 @@ public final class WrenchInteractions {
             return true;
         }
 
-        // 单方块蒸汽机器：扳手模式普通右键设置排气面；Shift 留给拆卸逻辑。
+        // 单方块蒸汽机器和锅炉：扳手模式普通右键设置排气面；Shift 留给拆卸逻辑。
         if (configuratorMode == ConfiguratorMode.WRENCH && !player.isShiftKeyDown()
-                && ToolGrid.isSteamMachine(blockEntity)) {
+                && ToolGrid.supportsExhaust(blockEntity)) {
             if (!level.isClientSide) {
                 if (!SecurityInteractions.checkAccess(level, pos, player)) {
                     consumeOnServer(event);
                     return true;
                 }
-                ToolGrid.setExhaustSide(blockEntity, gridSide);
-                player.displayClientMessage(Component.translatable("gui.meknh_core.tool_grid.exhaust",
-                        Component.translatable("gui.meknh_core.side.face." + gridSide.getName())), true);
-                level.playSound(null, pos, SoundEvents.UI_BUTTON_CLICK.value(),
-                        SoundSource.BLOCKS, 0.5F, 1.0F);
+                if (!ToolGrid.canSetExhaustSide(blockEntity, gridSide)) {
+                    String messageKey = "gui.meknh_core.tool_grid.exhaust_front";
+                    if (blockEntity instanceof BoilerBlockEntity boiler) {
+                        messageKey = boiler.definition().type() == BoilerDefinition.Type.SOLAR
+                                ? "gui.meknh_core.tool_grid.exhaust_solar_top"
+                                : "gui.meknh_core.tool_grid.exhaust_boiler_front";
+                    }
+                    player.displayClientMessage(Component.translatable(messageKey), true);
+                } else {
+                    ToolGrid.setExhaustSide(blockEntity, gridSide);
+                    player.displayClientMessage(Component.translatable("gui.meknh_core.tool_grid.exhaust",
+                            Component.translatable("gui.meknh_core.side.face." + gridSide.getName())), true);
+                    level.playSound(null, pos, SoundEvents.UI_BUTTON_CLICK.value(),
+                            SoundSource.BLOCKS, 0.5F, 1.0F);
+                }
             }
             consumeOnServer(event);
             return true;

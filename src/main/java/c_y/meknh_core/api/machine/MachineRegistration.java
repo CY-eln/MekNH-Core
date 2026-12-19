@@ -158,6 +158,8 @@ public final class MachineRegistration {
         for (MachineVariant variant : VARIANTS.values()) {
             BlockEntityType<MachineBlockEntity> type = variant.blockEntityType().get();
             c_y.meknh_core.common.security.SecurityCapabilities.register(event, type);
+            // Mekanism 配置卡：同一台机器的任意一面都可以复制/粘贴配置。
+            event.registerBlockEntity(Capabilities.CONFIG_CARD, type, (blockEntity, side) -> blockEntity);
             event.registerBlockEntity(net.neoforged.neoforge.capabilities.Capabilities.ItemHandler.BLOCK, type,
                     (blockEntity, side) -> blockEntity.itemHandlerFor(side));
 

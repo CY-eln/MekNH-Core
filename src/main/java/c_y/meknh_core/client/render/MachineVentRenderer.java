@@ -1,7 +1,6 @@
 package c_y.meknh_core.client.render;
 
 import c_y.meknh_core.MekNHCore;
-import c_y.meknh_core.api.machine.MachineBlockEntity;
 import c_y.meknh_core.api.tool.ToolGrid;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -13,16 +12,17 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.level.block.entity.BlockEntity;
 
 /**
- * 单方块蒸汽机器排气口的常驻贴图叠加层。
+ * 单方块蒸汽机器和锅炉排气口的常驻贴图叠加层。
  *
  * <p>贴图与 GTCEu 的蒸汽机器排气口覆盖层一致：{@code GTMachineModels.VENT_OVERLAY}
  * 使用 {@code overlay_steam_vent}，由 {@code SimpleSteamMachine} 的
  * {@code VENT_DIRECTION} 渲染状态按相对方向旋转。见 {@code LICENSE-GREGTECH}。
- * 这里只画在机器当前的排气面上，不改变机器模型或方块状态。</p>
+ * 这里只画在机器/锅炉当前的排气面上，不改变模型或方块状态。</p>
  */
-public final class MachineVentRenderer implements BlockEntityRenderer<MachineBlockEntity> {
+public final class MachineVentRenderer<T extends BlockEntity> implements BlockEntityRenderer<T> {
 
     private static final ResourceLocation VENT_TEXTURE =
             MekNHCore.rl("textures/block/overlay/machine/overlay_steam_vent.png");
@@ -32,20 +32,18 @@ public final class MachineVentRenderer implements BlockEntityRenderer<MachineBlo
     }
 
     @Override
-    public void render(MachineBlockEntity machine, float partialTick, PoseStack poseStack,
+    public void render(T blockEntity, float partialTick, PoseStack poseStack,
                        MultiBufferSource buffers, int light, int overlay) {
-        if (!machine.machineLevel().isSteam()) {
-            return;
-        }
-        Direction exhaust = machine.exhaustSide();
+        Direction exhaust = ToolGrid.exhaustSide(blockEntity);
         if (exhaust == null) {
             return;
         }
         // 方块模型的面光照采样的是面外侧邻格，而不是不透明方块自身中心；
         // BER 传入的 light 是方块位置的光照，直接使用会让排气口在白天也发黑。
         int faceLight = light;
-        if (machine.getLevel() != null) {
-            faceLight = LevelRenderer.getLightColor(machine.getLevel(), machine.getBlockPos().relative(exhaust));
+        if (blockEntity.getLevel() != null) {
+            faceLight = LevelRenderer.getLightColor(blockEntity.getLevel(),
+                    blockEntity.getBlockPos().relative(exhaust));
         }
         VertexConsumer vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(VENT_TEXTURE));
         PoseStack.Pose pose = poseStack.last();

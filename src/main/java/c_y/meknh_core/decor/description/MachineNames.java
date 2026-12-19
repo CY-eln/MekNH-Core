@@ -53,6 +53,16 @@ public final class MachineNames {
     }
 
     /**
+     * 当前等级的机器显示名翻译键。蒸汽电炉沿用专门的「熔炉」名称。
+     */
+    public static String displayKey(ResourceLocation machineId, MachineLevel level) {
+        if (level.isSteam() && machineId.getPath().equals("electric_stove")) {
+            return "machine." + MekNHCore.MODID + ".electric_stove_steam";
+        }
+        return machineKey(machineId);
+    }
+
+    /**
      * 电压等级名的翻译键，例如 {@code machine.meknh_core.tier.lv}。
      */
     public static String tierKey(MachineLevel level) {
@@ -109,13 +119,9 @@ public final class MachineNames {
      * 机器完整显示名，例如「基础合金炉」「进阶合金炉 II」「低压蒸汽合金炉」。
      */
     public static MutableComponent displayName(ResourceLocation machineId, MachineLevel level) {
-        String machineKey = machineKey(machineId);
-        if (level.isSteam() && machineId.getPath().equals("electric_stove")) {
-            machineKey = "machine." + MekNHCore.MODID + ".electric_stove_steam";
-        }
         MutableComponent name = Component.empty()
                 .append(Component.translatable(tierKey(level)))
-                .append(Component.translatable(machineKey));
+                .append(Component.translatable(displayKey(machineId, level)));
         String suffix = suffix(level);
         if (!suffix.isEmpty()) {
             name.append(Component.literal(" " + suffix));
