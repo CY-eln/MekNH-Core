@@ -5,6 +5,7 @@ import c_y.meknh_core.api.machine.MachineBlockEntity;
 import c_y.meknh_core.api.tool.ToolGrid;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
@@ -40,13 +41,19 @@ public final class MachineVentRenderer implements BlockEntityRenderer<MachineBlo
         if (exhaust == null) {
             return;
         }
+        // 方块模型的面光照采样的是面外侧邻格，而不是不透明方块自身中心；
+        // BER 传入的 light 是方块位置的光照，直接使用会让排气口在白天也发黑。
+        int faceLight = light;
+        if (machine.getLevel() != null) {
+            faceLight = LevelRenderer.getLightColor(machine.getLevel(), machine.getBlockPos().relative(exhaust));
+        }
         VertexConsumer vertices = buffers.getBuffer(RenderType.entityCutoutNoCull(VENT_TEXTURE));
         PoseStack.Pose pose = poseStack.last();
         // entityCutoutNoCull 不做背面剔除，绕序可以统一按正面排列。
-        addVertex(vertices, pose, exhaust, 0.0F, 0.0F, 0.0F, 1.0F, light, overlay);
-        addVertex(vertices, pose, exhaust, 1.0F, 0.0F, 1.0F, 1.0F, light, overlay);
-        addVertex(vertices, pose, exhaust, 1.0F, 1.0F, 1.0F, 0.0F, light, overlay);
-        addVertex(vertices, pose, exhaust, 0.0F, 1.0F, 0.0F, 0.0F, light, overlay);
+        addVertex(vertices, pose, exhaust, 0.0F, 0.0F, 0.0F, 1.0F, faceLight, overlay);
+        addVertex(vertices, pose, exhaust, 1.0F, 0.0F, 1.0F, 1.0F, faceLight, overlay);
+        addVertex(vertices, pose, exhaust, 1.0F, 1.0F, 1.0F, 0.0F, faceLight, overlay);
+        addVertex(vertices, pose, exhaust, 0.0F, 1.0F, 0.0F, 0.0F, faceLight, overlay);
     }
 
     private static void addVertex(VertexConsumer vertices, PoseStack.Pose pose, Direction face,
