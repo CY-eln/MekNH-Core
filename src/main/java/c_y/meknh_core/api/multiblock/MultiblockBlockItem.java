@@ -101,11 +101,15 @@ public class MultiblockBlockItem extends BlockItem {
                 tooltip.add(label("multiblock.meknh_core.tooltip.energy",
                         number(MultiblockPartBlockEntity.energyCapacity(level, part.amp()))));
                 tooltip.add(label("multiblock.meknh_core.tooltip.amp_in", number(part.amp())));
+                tooltip.add(label("multiblock.meknh_core.tooltip.rated_power",
+                        number(EnergyBudget.ratedPower(level.voltage(), part.amp()))));
             }
             case ENERGY_OUTPUT -> {
                 tooltip.add(label("multiblock.meknh_core.tooltip.energy",
                         number(MultiblockPartBlockEntity.energyCapacity(level, part.amp()))));
                 tooltip.add(label("multiblock.meknh_core.tooltip.amp_out", number(part.amp())));
+                tooltip.add(label("multiblock.meknh_core.tooltip.rated_power",
+                        number(EnergyBudget.ratedPower(level.voltage(), part.amp()))));
             }
             case PUMP_HATCH -> tooltip.add(label("multiblock.meknh_core.tooltip.fluid", number(1_000L)));
             case COKE_OVEN_HATCH -> {

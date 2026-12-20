@@ -252,6 +252,7 @@
   "multiblock.meknh_core.tooltip.energy": "Energy capacity: %1$s FE",
   "multiblock.meknh_core.tooltip.amp_in": "Input: %1$s A",
   "multiblock.meknh_core.tooltip.amp_out": "Output: %1$s A",
+  "multiblock.meknh_core.tooltip.rated_power": "Rated power: %1$s FE/t",
   "multiblock.meknh_core.tooltip.structure": "Structure: %1$s x %2$s x %3$s",
   "multiblock.meknh_core.tooltip.recipe": "Recipe: %1$s ticks, %2$s A/t",
   "multiblock.meknh_core.tooltip.recipe_time": "Recipe: %1$s ticks",
@@ -341,5 +342,7 @@
   "item.meknh_core.dust_fireclay": "Fireclay Dust",
   "item.meknh_core.firebrick": "Firebrick",
   "item.meknh_core.compressed_fireclay": "Compressed Fireclay",
-  "fluid_type.meknh_core.mek_slot": "Mek Slot"
+  "fluid_type.meknh_core.mek_slot": "Mek Slot",
+  "message.meknh_core.shield.appear": "A magical shield appears",
+  "message.meknh_core.shield.disappear": "Your magical shield has disappeared"
 }

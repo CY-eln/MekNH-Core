@@ -19,6 +19,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterMenuScreensEvent;
 import net.neoforged.neoforge.client.extensions.common.RegisterClientExtensionsEvent;
 import net.neoforged.neoforge.client.event.RegisterSpriteSourceTypesEvent;
+import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 
 /**
  * 客户端专用事件。
@@ -27,6 +28,12 @@ import net.neoforged.neoforge.client.event.RegisterSpriteSourceTypesEvent;
 public final class ClientEvents {
 
     private ClientEvents() {
+    }
+
+    @SubscribeEvent
+    public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
+        // 退出/server 切换时清掉护盾实体选中缓存，新连接只认服务端重新同步的状态。
+        c_y.meknh_core.common.shield.MagicShield.clearClient();
     }
 
     /**

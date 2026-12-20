@@ -80,6 +80,10 @@ config="${mod_id}.ctm.mixins.json"
 [[mixins]]
 config="${mod_id}.tool.mixins.json"
 
+# 魔法护盾 Mixin（不可选中与玩家传送触发）
+[[mixins]]
+config="${mod_id}.shield.mixins.json"
+
 
 # The [[accessTransformers]] block allows you to declare where your AT file is.
 # If this block is omitted, a fallback attempt will be made to load an AT from META-INF/accesstransformer.cfg

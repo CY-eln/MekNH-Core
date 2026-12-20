@@ -700,7 +700,12 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
 
     private boolean startRecipe(Level world) {
         boolean noVoltage = this.definition.noVoltage();
-        MachineLevel energyLevel = noVoltage ? null : this.energyLevel();
+        EnergyBudget.Summary electricBudget = noVoltage || this.machineLevel.isSteam()
+                ? new EnergyBudget.Summary(null, 0L) : this.electricEnergyBudget();
+        MachineLevel energyLevel = noVoltage ? null
+                : (this.machineLevel.isSteam() ? this.steamEnergyLevel()
+                : electricBudget.effectiveVoltage() == null ? null
+                : MachineLevel.electric(electricBudget.effectiveVoltage()));
         if (!noVoltage && energyLevel == null) {
             // 没有能源仓（电力）或蒸汽仓：结构成型也不能开工。
             return false;
@@ -762,6 +767,11 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
             countedSteamPerTick = this.machineLevel.isSteam() ? power * STEAM_MULTIBLOCK_MB_PER_FE : 0L;
         }
 
+        if (!noVoltage && !this.machineLevel.isSteam()
+                && !electricBudget.canSupply(countedEnergyPerTick)) {
+            // 额定功率不足：不能靠电池缓存跨过单 tick 的功率上限。
+            return false;
+        }
         if (!this.canAfford(countedEnergyPerTick, countedSteamPerTick)) {
             return false;
         }
@@ -781,52 +791,44 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
     }
 
     /**
-     * 当前可用的“能源等级”。
-     *
-     * <ul>
-     *     <li>电力多方块：统计所有 {@code energy_input} 仓室的等级；
-     *     两个同等级能源仓合并视为高一级（4 个同等级 = 高两级，以此类推），
-     *     最后取合并后的最高等级；没有能源仓返回 {@code null}；</li>
-     *     <li>蒸汽多方块：必须有至少一个 {@code steam_input} 仓，等级固定 ULV
-     *     （低压/高压由控制器决定）。</li>
-     * </ul>
+     * 蒸汽多方块必须有至少一个蒸汽仓；等级固定为控制器自己的 ULV/LV。
      */
     @Nullable
-    private MachineLevel energyLevel() {
-        if (this.machineLevel.isSteam()) {
-            for (MultiblockPart part : this.parts) {
-                if (part instanceof MultiblockPartBlockEntity partEntity
-                        && partEntity.partType() == MultiblockPartType.STEAM_INPUT
-                        && partEntity.chemicalTank() != null) {
-                    return this.machineLevel;
-                }
+    private MachineLevel steamEnergyLevel() {
+        for (MultiblockPart part : this.parts) {
+            if (part instanceof MultiblockPartBlockEntity partEntity
+                    && partEntity.partType() == MultiblockPartType.STEAM_INPUT
+                    && partEntity.chemicalTank() != null) {
+                return this.machineLevel;
             }
-            return null;
         }
-        VoltageTier[] tiers = VoltageTier.values();
-        int[] counts = new int[tiers.length];
+        return null;
+    }
+
+    /**
+     * 汇总电力多方块的能源仓。
+     *
+     * <p>总额定功率是各仓室（自身电压 × 自身安培数）之和；等效电压由同等级仓室
+     * 两两合成高一级（沿用升压规则）。升压后的等效电压只决定配方门槛与超频次数，
+     * 不会放大总额定功率。蒸汽仓不参与电力预算。</p>
+     */
+    private EnergyBudget.Summary electricEnergyBudget() {
+        List<EnergyBudget.Hatch> hatches = new ArrayList<>();
         for (MultiblockPart part : this.parts) {
             if (part instanceof MultiblockPartBlockEntity partEntity
                     && partEntity.partType() == MultiblockPartType.ENERGY_INPUT
                     && partEntity.energyStorage() != null) {
-                VoltageTier tier = partEntity.level().voltage();
-                counts[tier.level()]++;
+                hatches.add(new EnergyBudget.Hatch(partEntity.level().voltage(), partEntity.amp()));
             }
         }
-        // 两个同等级合成一个高一级：从低到高逐级进位，4 个同等级会自然升两级。
-        for (int level = 0; level < counts.length - 1; level++) {
-            int pairs = counts[level] / 2;
-            if (pairs > 0) {
-                counts[level] -= pairs * 2;
-                counts[level + 1] += pairs;
-            }
-        }
-        for (int level = counts.length - 1; level >= 0; level--) {
-            if (counts[level] > 0) {
-                return MachineLevel.electric(tiers[level]);
-            }
-        }
-        return null;
+        return EnergyBudget.summarize(hatches);
+    }
+
+    /**
+     * 当前电力多方块所有能源仓的总额定输入功率（FE/t）。
+     */
+    public long energyRatedPower() {
+        return this.machineLevel.isSteam() ? 0L : this.electricEnergyBudget().ratedPower();
     }
 
     private void resolvePendingRecipe(Level world) {
@@ -885,6 +887,9 @@ public class MultiblockControllerBlockEntity extends BlockEntity implements Mach
         }
         if (this.energyPerTick <= 0L) {
             return true;
+        }
+        if (!this.electricEnergyBudget().canSupply(this.energyPerTick)) {
+            return false;
         }
         return this.consumeEnergy(this.energyPerTick);
     }
