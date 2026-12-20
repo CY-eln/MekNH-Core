@@ -2,6 +2,7 @@ package c_y.meknh_core.devtools;
 
 import c_y.meknh_core.api.machine.MachineDefinition;
 import c_y.meknh_core.api.machine.MachineItemHandler;
+import c_y.meknh_core.api.multiblock.EnergyBudget;
 import c_y.meknh_core.api.pipe.PipeConnections;
 import c_y.meknh_core.api.recipe.MachineIngredient;
 import c_y.meknh_core.api.recipe.MachineProduct;
@@ -20,6 +21,7 @@ import c_y.meknh_core.common.generator.boiler.BoilerBlockEntity;
 import c_y.meknh_core.common.recipe.AutoCompression;
 import c_y.meknh_core.common.recipe.MachineOutput;
 import c_y.meknh_core.common.recipe.MachineRecipeInput;
+import c_y.meknh_core.common.shield.MagicShield;
 import c_y.meknh_core.decor.description.MachineNames;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -32,6 +34,7 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
 import mekanism.api.chemical.ChemicalStack;
 import mekanism.common.item.ItemConfigurator.ConfiguratorMode;
@@ -84,6 +87,8 @@ public final class MachineProbe {
 
         Map<ResourceLocation, MachineDefinition> machines = loadMachines();
         checkFormulas(machines);
+        checkEnergyBudget();
+        checkMagicShieldRules();
         checkMachineConfigData();
         checkBoilerExhaustRules();
         checkItemHandler();
@@ -107,6 +112,89 @@ public final class MachineProbe {
             System.exit(1);
         }
         System.out.println("MACHINE PROBE PASSED");
+    }
+
+    private static void checkEnergyBudget() {
+        EnergyBudget.Hatch lv2 = new EnergyBudget.Hatch(VoltageTier.LV, 2);
+        EnergyBudget.Hatch mv2 = new EnergyBudget.Hatch(VoltageTier.MV, 2);
+        EnergyBudget.Summary oneLv = EnergyBudget.summarize(List.of(lv2));
+        EnergyBudget.Summary twoLv = EnergyBudget.summarize(List.of(lv2, lv2));
+        EnergyBudget.Summary oneMv = EnergyBudget.summarize(List.of(mv2));
+        EnergyBudget.Summary twoMv = EnergyBudget.summarize(List.of(mv2, mv2));
+        EnergyBudget.Summary fourLv = EnergyBudget.summarize(List.of(lv2, lv2, lv2, lv2));
+        EnergyBudget.Summary oneHv = EnergyBudget.summarize(
+                List.of(new EnergyBudget.Hatch(VoltageTier.HV, 2)));
+        check("2A LV hatch rated power is 64 FE/t", lv2.ratedPower() == 64L);
+        check("2A MV hatch rated power is 256 FE/t", mv2.ratedPower() == 256L);
+        check("4A EV hatch rated power is 8192 FE/t",
+                EnergyBudget.ratedPower(VoltageTier.EV, 4) == 8_192L);
+        check("16A IV hatch rated power is 131072 FE/t",
+                EnergyBudget.ratedPower(VoltageTier.IV, 16) == 131_072L);
+        check("64 FE/t hatch gives 1 more amp at 32V after using 32 FE",
+                EnergyBudget.availableAmps(64L, 32L, 32L, 2L) == 1L);
+        check("64 FE/t hatch gives no more amperage after spending 64 FE",
+                EnergyBudget.availableAmps(64L, 64L, 32L, 2L) == 0L);
+        check("64 FE/t budget supports 4A when the packet voltage is 16V",
+                EnergyBudget.availableAmps(64L, 0L, 16L, 4L) == 4L);
+        check("a packet larger than the whole budget yields zero amps",
+                EnergyBudget.availableAmps(64L, 0L, 128L, 2L) == 0L);
+        check("one LV hatch total rated power is 64 FE/t", oneLv.ratedPower() == 64L);
+        check("two LV hatches total rated power is 128 FE/t", twoLv.ratedPower() == 128L);
+        check("one LV hatch is effective LV", oneLv.effectiveVoltage() == VoltageTier.LV);
+        check("two LV hatches boost to effective MV", twoLv.effectiveVoltage() == VoltageTier.MV);
+        check("four LV hatches boost to effective HV", fourLv.effectiveVoltage() == VoltageTier.HV);
+        check("one LV hatch cannot supply 120 FE/t", !oneLv.canSupply(120L));
+        check("two LV hatches can supply 120 FE/t", twoLv.canSupply(120L));
+        check("one MV hatch can supply base 120 FE/t", oneMv.canSupply(120L));
+        check("mixed LV+MV hatches total 320 FE/t",
+                EnergyBudget.summarize(List.of(lv2, mv2)).ratedPower() == 320L);
+        check("mixed LV+MV hatches have effective MV voltage",
+                EnergyBudget.summarize(List.of(lv2, mv2)).effectiveVoltage() == VoltageTier.MV);
+
+        // 用户示例：MV 基准、120 FE/t 的配方。
+        check("two LV hatches supply that MV recipe", twoLv.canSupply(120L));
+        int boostedOverclocks = Overclock.count(MachineLevel.electric(twoLv.effectiveVoltage()),
+                VoltageTier.MV);
+        long boostedDemand = Overclock.energyPerTick(120.0D / 128.0D, VoltageTier.MV, boostedOverclocks);
+        check("two LV hatches run it at effective MV with no overclock",
+                boostedOverclocks == 0 && boostedDemand == 120L);
+        check("one MV hatch runs it at MV with no overclock",
+                Overclock.count(MachineLevel.electric(VoltageTier.MV), VoltageTier.MV) == 0
+                        && oneMv.effectiveVoltage() == VoltageTier.MV);
+
+        int hvOverclocks = Overclock.count(MachineLevel.electric(oneHv.effectiveVoltage()), VoltageTier.MV);
+        long hvDemand = Overclock.energyPerTick(120.0D / 128.0D, VoltageTier.MV, hvOverclocks);
+        check("one HV hatch overclocks the MV recipe once (480 FE/t)",
+                oneHv.effectiveVoltage() == VoltageTier.HV && hvOverclocks == 1 && hvDemand == 480L);
+        check("one HV hatch has enough rated power for the overclocked recipe",
+                oneHv.canSupply(hvDemand));
+        check("two MV hatches also overclock once and can supply 480 FE/t",
+                twoMv.effectiveVoltage() == VoltageTier.HV && twoMv.canSupply(hvDemand));
+        check("four LV hatches are effective HV but their 256 FE/t rated power is insufficient",
+                fourLv.effectiveVoltage() == VoltageTier.HV && !fourLv.canSupply(hvDemand));
+
+        int evOverclocks = Overclock.count(MachineLevel.electric(VoltageTier.EV), VoltageTier.MV);
+        long evDemand = Overclock.energyPerTick(120.0D / 128.0D, VoltageTier.MV, evOverclocks);
+        check("a single 4A EV hatch can supply that MV recipe after overclocking",
+                evDemand == 1_920L && EnergyBudget.ratedPower(VoltageTier.EV, 4) >= evDemand);
+    }
+
+    private static void checkMagicShieldRules() {
+        UUID playerId = new UUID(0x1234L, 0x5678L);
+        MagicShield.clearClient();
+        check("magic shield lasts 6000 ticks", MagicShield.DURATION_TICKS == 6_000);
+        check("magic shield ends after 20 blocks", MagicShield.MOVE_DISTANCE == 20.0D);
+        check("19.99 blocks does not end magic shield", !MagicShield.reachedMovementLimit(19.99D));
+        check("20 blocks ends magic shield", MagicShield.reachedMovementLimit(20.0D));
+        check("more than 20 blocks ends magic shield", MagicShield.reachedMovementLimit(20.01D));
+        check("client shield state starts inactive", !MagicShield.isClientActive(playerId));
+        MagicShield.setClientActive(playerId, true);
+        check("client shield state activates", MagicShield.isClientActive(playerId));
+        MagicShield.setClientActive(playerId, true);
+        check("client shield activation is idempotent", MagicShield.isClientActive(playerId));
+        MagicShield.setClientActive(playerId, false);
+        check("client shield state deactivates", !MagicShield.isClientActive(playerId));
+        MagicShield.clearClient();
     }
 
     private static void prepareMinecraftEnvironment() {

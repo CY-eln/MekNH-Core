@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "c_y.meknh_core.mixin.shield",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MagicShieldPickableMixin",
+    "MagicShieldTeleportMixin"
+  ],
+  "client": [],
+  "server": [],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

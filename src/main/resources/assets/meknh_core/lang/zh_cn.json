@@ -252,6 +252,7 @@
   "multiblock.meknh_core.tooltip.energy": "能量容量：%1$s FE",
   "multiblock.meknh_core.tooltip.amp_in": "输入电流：%1$s A",
   "multiblock.meknh_core.tooltip.amp_out": "输出电流：%1$s A",
+  "multiblock.meknh_core.tooltip.rated_power": "额定功率：%1$s FE/t",
   "multiblock.meknh_core.tooltip.structure": "结构：%1$s × %2$s × %3$s",
   "multiblock.meknh_core.tooltip.recipe": "配方：%1$s tick，%2$s A/t",
   "multiblock.meknh_core.tooltip.recipe_time": "配方：%1$s tick",
@@ -341,5 +342,7 @@
   "item.meknh_core.dust_fireclay": "耐火黏土粉",
   "item.meknh_core.firebrick": "耐火砖",
   "item.meknh_core.compressed_fireclay": "压缩耐火黏土砖",
-  "fluid_type.meknh_core.mek_slot": "MEK 槽位"
+  "fluid_type.meknh_core.mek_slot": "MEK 槽位",
+  "message.meknh_core.shield.appear": "一道魔法护盾出现了",
+  "message.meknh_core.shield.disappear": "你的魔法护盾消失了"
 }

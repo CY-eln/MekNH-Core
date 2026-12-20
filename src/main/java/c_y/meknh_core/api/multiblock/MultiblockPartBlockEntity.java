@@ -109,6 +109,11 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
     private IChemicalTank chemicalTank;
     @Nullable
     private HatchEnergyStorage energyStorage;
+    /** 本 tick 已从电网接收/向电网输出的 FE，用于落实能源仓/动力仓的额定功率。 */
+    private long inputBudgetTick = Long.MIN_VALUE;
+    private long inputPowerThisTick;
+    private long outputBudgetTick = Long.MIN_VALUE;
+    private long outputPowerThisTick;
     @Nullable
     private IItemHandler externalItemHandler;
     @Nullable
@@ -434,6 +439,16 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
         return this.machineLevel == null ? 0L : this.machineLevel.voltage().voltage();
     }
 
+    /**
+     * 能源仓/动力仓的额定功率（FE/t）：自身电压 × 自身安培数。
+     *
+     * <p>普通仓室为 2A；4A / 16A 变体按各自安培数线性提高。</p>
+     */
+    public long ratedPower() {
+        return this.energyStorage == null ? 0L
+                : EnergyBudget.ratedPower(this.machineLevel.voltage(), this.amp);
+    }
+
     @Override
     public long inputVoltage() {
         return this.feVoltage();
@@ -479,6 +494,7 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
         if (this.partType != MultiblockPartType.ENERGY_INPUT || this.energyStorage == null) {
             return 0L;
         }
+        this.resetInputBudget();
         if (packetVoltage > this.inputVoltage()) {
             this.overvoltageExplode();
             return 0L;
@@ -487,11 +503,15 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
             return 0L;
         }
         long space = capacityFe() - storedFe();
-        long amps = Math.min(Math.min(amperage, this.inputAmperage()), space / packetVoltage);
+        long ratedAmps = EnergyBudget.availableAmps(this.ratedPower(), this.inputPowerThisTick,
+                packetVoltage, Math.min(amperage, this.inputAmperage()));
+        long amps = Math.min(ratedAmps, space / packetVoltage);
         if (amps <= 0L) {
             return 0L;
         }
-        this.energyStorage.receivePacket(packetVoltage * amps);
+        long accepted = packetVoltage * amps;
+        this.energyStorage.receivePacket(accepted);
+        this.inputPowerThisTick += accepted;
         return amps;
     }
 
@@ -501,13 +521,35 @@ public class MultiblockPartBlockEntity extends BlockEntity implements Multiblock
                 || packetVoltage <= 0L) {
             return 0L;
         }
-        long amps = Math.min(amperage, storedFe() / packetVoltage);
+        this.resetOutputBudget();
+        // 输出同样受额定功率约束：即使调用方要更多安培或更高的包电压，
+        // 每 tick 最多也只放行 电压 × 安培数 的 FE。储能和碰撞体积不变。
+        long ratedAmps = EnergyBudget.availableAmps(this.ratedPower(), this.outputPowerThisTick,
+                packetVoltage, Math.min(amperage, this.amp));
+        long amps = Math.min(ratedAmps, storedFe() / packetVoltage);
         if (amps <= 0L) {
             return 0L;
         }
         int extracted = this.energyStorage.extractEnergy(
                 (int) Math.min(Integer.MAX_VALUE, packetVoltage * amps), false);
+        this.outputPowerThisTick += extracted;
         return extracted / packetVoltage;
+    }
+
+    private void resetInputBudget() {
+        long tick = this.level == null ? 0L : this.level.getGameTime();
+        if (this.inputBudgetTick != tick) {
+            this.inputBudgetTick = tick;
+            this.inputPowerThisTick = 0L;
+        }
+    }
+
+    private void resetOutputBudget() {
+        long tick = this.level == null ? 0L : this.level.getGameTime();
+        if (this.outputBudgetTick != tick) {
+            this.outputBudgetTick = tick;
+            this.outputPowerThisTick = 0L;
+        }
     }
 
     @Override
